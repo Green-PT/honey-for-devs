@@ -12,6 +12,10 @@ tagged on `main`.
   GreenPT's Chat Completions.
 - `honey check [--json]` and `honey login` report whether a key is a coding plan or a
   pay-as-you-go key (credits left), and default to a chat-capable model.
+- `honey setup <opencode|pi|terminal> [--remove]` writes each app's GreenPT config with
+  every model the key has (OpenCode's winning `.jsonc`, Pi's `models.json`, a marked
+  `.zshrc` block) and restores the replaced values on `--remove`.
+- No more model picking: `honey launch` uses the first chat model; all models stay available.
 
 ### Changed
 - CO₂ now uses the token-based method of Llopis-Garcia (2026, *Sustainable Production

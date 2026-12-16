@@ -8,9 +8,11 @@
 //   honey launch claude [args…]      run Claude Code on GreenPT
 //   honey launch codex  [args…]      run Codex on GreenPT
 //   honey serve [--port 11435]       run the proxy only, for other agents
+//   honey setup <opencode|pi|terminal> [--remove]   point an app at GreenPT, all models
 //
-// Options: --model <id> picks the model (remembered). GREENPT_API_KEY overrides
-// the saved key; GREENPT_BASE_URL overrides https://api.greenpt.ai/v1.
+// Every model the key has is available; the first chat model is the default
+// (--model <id> overrides it for one run). GREENPT_API_KEY overrides the saved
+// key; GREENPT_BASE_URL overrides https://api.greenpt.ai/v1.
 "use strict";
 
 const cp = require("child_process");
@@ -20,6 +22,7 @@ const os = require("os");
 const path = require("path");
 const readline = require("readline");
 const { createProxy, DEFAULT_BASE } = require("./greenpt-proxy");
+const SETUP = require("./greenpt-setup");
 
 const CONFIG = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "honey", "greenpt.json");
 const BASE = DEFAULT_BASE;
@@ -41,6 +44,7 @@ function save(cfg) {
   fs.mkdirSync(path.dirname(CONFIG), { recursive: true, mode: 0o700 });
   fs.writeFileSync(CONFIG, JSON.stringify(cfg, null, 2) + "\n", { mode: 0o600 });
   fs.chmodSync(CONFIG, 0o600);
+  if (cfg.key) SETUP.writeKeyFile(cfg.key); // apps set up by `honey setup` read this file
 }
 
 async function listModels(key) {
@@ -99,22 +103,10 @@ function apiKey() {
 }
 
 async function pickModel(key, flag) {
-  const cfg = load();
   const models = await listModels(key);
   if (!models.length) die("your key has no models available");
-  let model = flag || cfg.model;
-  if (model && !models.includes(model)) {
-    if (flag) die(`model "${flag}" not available. Options: ${models.join(", ")}`);
-    model = null;
-  }
-  if (!model && process.stdin.isTTY && models.length > 1) {
-    models.forEach((m, i) => console.log(`  ${i + 1}. ${m}`));
-    const n = Number(await ask(`Model [1-${models.length}, default 1]: `)) || 1;
-    model = models[Math.min(Math.max(n, 1), models.length) - 1];
-  }
-  model = model || defaultModel(models);
-  if (model !== cfg.model && !process.env.GREENPT_API_KEY) save({ ...load(), model });
-  return { model, models };
+  if (flag && !models.includes(flag)) die(`model "${flag}" not available. Options: ${models.join(", ")}`);
+  return { model: flag || defaultModel(models), models };
 }
 
 function startProxy(opts, port = 0) {
@@ -170,10 +162,11 @@ async function main() {
   } else if (cmd === "logout") {
     const { key, ...rest } = load();
     save(rest);
+    fs.rmSync(SETUP.KEY_FILE(), { force: true });
     console.log(key ? "Key removed." : "No key was saved.");
   } else if (cmd === "models") {
-    const cfg = load();
-    for (const m of await listModels(apiKey())) console.log((m === cfg.model ? "* " : "  ") + m);
+    const models = await listModels(apiKey());
+    for (const m of models) console.log((m === defaultModel(models) ? "* " : "  ") + m);
   } else if (cmd === "launch") {
     const agent = argv.shift();
     if (!AGENTS[agent]) die(`usage: honey launch <${Object.keys(AGENTS).join("|")}> [--model id] [args…]`);
@@ -191,6 +184,36 @@ async function main() {
       server.close();
       process.exit(sig ? 1 : code);
     });
+  } else if (cmd === "setup") {
+    const app = argv.shift();
+    const target = SETUP.APPS[app];
+    if (!target) die(`usage: honey setup <${Object.keys(SETUP.APPS).join("|")}> [--remove] [--json]`);
+    const remove = argv.includes("--remove");
+    const cfg = load();
+    const state = (cfg.restore ||= {});
+    let res;
+    let n = 0;
+    try {
+      if (remove) res = target.remove({ state });
+      else {
+        const key = apiKey();
+        const info = await keyInfo(key);
+        SETUP.writeKeyFile(key);
+        const models = info.models.filter((m) => !NOT_CHAT.test(m));
+        n = models.length;
+        res = target.setup({ base: BASE, models, model: info.default, state });
+      }
+    } catch (e) {
+      die(e.message);
+    }
+    save(cfg);
+    if (argv.includes("--json")) console.log(JSON.stringify({ app, removed: remove, models: n, ...res }));
+    else {
+      if (res.unchanged) return console.log(`${app}: Honey had not set it up; nothing changed.`);
+      console.log(remove ? `${app}: GreenPT removed from ${res.file}.` : `${app}: GreenPT set up with ${n} models in ${res.file}.`);
+      if (res.note) console.log(`Note: ${res.note}.`);
+      if (res.restart) console.log(`Restart ${res.restart} to apply.`);
+    }
   } else if (cmd === "serve") {
     const port = Number(flag("--port") || 11435);
     const key = apiKey();
@@ -202,7 +225,7 @@ async function main() {
     console.log(`  Anthropic API:  ANTHROPIC_BASE_URL=${url}  ANTHROPIC_AUTH_TOKEN=${token}`);
     console.log(`  Responses API:  base_url=${url}/v1  api key=${token}`);
   } else {
-    console.log(fs.readFileSync(__filename, "utf8").split("\n").slice(1, 13).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+    console.log(fs.readFileSync(__filename, "utf8").split("\n").slice(1, 16).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
     process.exit(cmd && cmd !== "help" && cmd !== "--help" ? 1 : 0);
   }
 }

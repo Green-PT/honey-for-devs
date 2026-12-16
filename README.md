@@ -103,7 +103,13 @@ honey launch codex
 
 `honey login` checks the key and stores it in `~/.config/honey/greenpt.json`
 (mode 600). It tells a coding plan (flat rate) from a pay-as-you-go key (credits);
-`honey check --json` prints that for scripts and the Mac app. `honey models` lists your models; `--model <id>` picks one, and the
+`honey check --json` prints that for scripts and the Mac app. Every app gets all of the key's
+models; there is no model to pick.
+
+`honey setup opencode`, `honey setup pi` and `honey setup terminal` point those
+apps at GreenPT: they reference Honey's key file (never a copy of the key), back up
+the config once, and `--remove` puts back what they replaced. Restart OpenCode
+afterwards; the Mac app restarts it for you. `honey models` lists your models; `--model <id>` picks one, and the
 choice is remembered. Arguments after the agent name pass through
 (`honey launch claude -p "fix the test"`). `GREENPT_API_KEY` overrides the saved key.
 
