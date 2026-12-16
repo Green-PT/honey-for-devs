@@ -80,6 +80,47 @@ active mode in your statusline. If your client autocompletes `/honey` to
 Every other platform (Codex, Cursor, Copilot, Gemini CLI, Windsurf, Cline, Kiro, plain
 Claude and ChatGPT, …) and the one-line installer: [docs/platforms.md](docs/platforms.md).
 
+## Run your agents on GreenPT models
+
+A GreenPT coding plan gives you an API key. The `honey` CLI runs Claude Code
+and Codex on the models that key includes:
+
+```bash
+npm install -g github:Green-PT/honey-for-devs
+```
+
+```bash
+honey login
+```
+
+```bash
+honey launch claude
+```
+
+```bash
+honey launch codex
+```
+
+`honey login` checks the key and stores it in `~/.config/honey/greenpt.json`
+(mode 600). It tells a coding plan (flat rate) from a pay-as-you-go key (credits);
+`honey check --json` prints that for scripts and the Mac app. Every app gets all of the key's
+models; there is no model to pick.
+
+`honey setup opencode`, `honey setup pi` and `honey setup terminal` point those
+apps at GreenPT: they reference Honey's key file (never a copy of the key), back up
+the config once, and `--remove` puts back what they replaced. Restart OpenCode
+afterwards; the Mac app restarts it for you. `honey models` lists your models; `--model <id>` picks one, and the
+choice is remembered. Arguments after the agent name pass through
+(`honey launch claude -p "fix the test"`). `GREENPT_API_KEY` overrides the saved key.
+
+GreenPT serves the OpenAI Chat Completions API. `honey launch` starts a proxy on
+`127.0.0.1` that translates Claude Code's Anthropic Messages API and Codex's
+Responses API, protected by a token generated for each launch. The proxy stops
+when the agent exits. For other agents, `honey serve --port 11435` runs it alone
+and prints the base URL and token. Agents that accept an OpenAI-compatible
+provider (OpenCode, Cline, …) can skip the proxy: use base URL
+`https://api.greenpt.ai/v1` with your key.
+
 ## More
 
 - [Skills and subagents](docs/skills.md) — the satellites (review, eco, gain, compress, check, …) and the read-only hive
@@ -93,6 +134,8 @@ Claude and ChatGPT, …) and the one-line installer: [docs/platforms.md](docs/pl
 
 MIT — see [LICENSE](LICENSE).
 
-The carbon-estimation data and coefficients in `hooks/eco-models.json` and
-`hooks/eco.js` are derived from [EcoLogits](https://github.com/genai-impact/ecologits)
-and remain under the **MPL-2.0**. See [NOTICE](NOTICE) for details.
+The carbon and water factors in `hooks/eco-config.json` are a subset of the
+[SAEF dataset v3.2.0](https://doi.org/10.5281/zenodo.24460344) by G. Llopis-Garcia,
+under **CC BY 4.0**. See [NOTICE](NOTICE) for details.
+GreenPT models use GreenPT's own measured figures
+([method](https://docs.greenpt.ai/sustainability/carbon-calculations)) instead.
