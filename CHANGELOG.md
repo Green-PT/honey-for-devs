@@ -16,6 +16,10 @@ tagged on `main`.
   every model the key has (OpenCode's winning `.jsonc`, Pi's `models.json`, a marked
   `.zshrc` block) and restores the replaced values on `--remove`.
 - No more model picking: `honey launch` uses the first chat model; all models stay available.
+- GreenPT models report GreenPT's own measured CO₂e and energy (the `impact` on every
+  reply) instead of the SAEF estimate; water is that energy x GreenPT's on-site WUE
+  (0.25 L/kWh, PUE 1.25). `honey launch claude` sums it per session for the badge and
+  `honey-eco`; other models keep SAEF.
 
 ### Changed
 - CO₂ now uses the token-based method of Llopis-Garcia (2026, *Sustainable Production

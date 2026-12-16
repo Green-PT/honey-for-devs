@@ -13,9 +13,15 @@
 // The model id maps to a size class (A small, B standard, C frontier) by tier word;
 // unmapped ids get the conservative class C, as the paper prescribes. Region is the
 // global average: Claude/GPT routing is not disclosed, the paper's rule for that case.
+//
+// GreenPT models use GreenPT's own measurement instead: each reply carries `impact`
+// (energy in Wms, CO2e in µg, from measured inference time x overhead x PUE and hourly
+// datacentre grid intensity). `honey launch` sums it per session (recordImpact); water
+// is that energy / PUE x GreenPT's on-site WUE (eco-config.json "greenpt").
 "use strict";
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
 function loadConfig() {
@@ -30,6 +36,7 @@ function modelClass(model, cfg) {
 
 // tokens: output count, or {input, output, cache_read, cache_write} (bench/pricing shape;
 // input = uncached). Cache writes are freshly prefilled input, so they weigh as uncached.
+// tokens.impact (readImpact's per-model entry) switches to GreenPT's measured figures.
 function estimate(model, tokens, cfg) {
   cfg = cfg || loadConfig();
   const t = typeof tokens === "number" ? { output: tokens } : tokens || {};
@@ -40,6 +47,13 @@ function estimate(model, tokens, cfg) {
   const eff = (output + tb.w_in * (input + cache_write) + tb.w_cache * cache_read) / tb.d;
   const billed = input + output + cache_read + cache_write;
   const training = (billed / 1e6) * f.training_kg_per_m_billed;
+  const m = t.impact;
+  if (m && m.emissions_ug > 0) {
+    const kwh = m.energy_wms / 3.6e9; // 1 kWh = 3.6e9 W·ms
+    const water = (kwh / cfg.greenpt.pue) * cfg.greenpt.wue_l_per_kwh * 1000; // WUE is per IT kWh
+    const gco2 = m.emissions_ug / 1e6;
+    return { class: "measured", effTokens: eff, energyKwh: kwh, gco2, gco2High: gco2, waterMl: water, waterMlExclHydro: water };
+  }
   return {
     class: cls,
     effTokens: eff,
@@ -91,4 +105,38 @@ function savingsInfo(cfg, mode, model) {
   };
 }
 
-module.exports = { loadConfig, estimate, savingsFactor, savingsInfo };
+// Per-session GreenPT impact sums: { model: {energy_wms, emissions_ug, replies} }.
+// shortcut: one small file per session, never pruned; add cleanup if the folder grows.
+function impactFile(session) {
+  if (!/^[\w-]+$/.test(String(session))) return null; // a request header becomes a path: no traversal
+  const base = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config");
+  return path.join(base, "honey", "impact", `${session}.json`);
+}
+
+// Never throws: a failed write must not break the proxied reply.
+function recordImpact(session, model, impact) {
+  const file = impactFile(session);
+  const e = impact && impact.energy, c = impact && impact.emissions;
+  if (!file || !e || !c || e.unit !== "Wms" || c.unit !== "ugCO2e") return;
+  try {
+    let all = {};
+    try { all = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
+    const m = (all[model] = all[model] || { energy_wms: 0, emissions_ug: 0, replies: 0 });
+    m.energy_wms += Number(e.total) || 0;
+    m.emissions_ug += Number(c.total) || 0;
+    m.replies += 1;
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify(all)); // sync: no interleaving within one proxy
+  } catch {}
+}
+
+// The transcript's file name is its Claude Code session id.
+function readImpact(transcriptPath) {
+  try {
+    return JSON.parse(fs.readFileSync(impactFile(path.basename(String(transcriptPath), ".jsonl")), "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+module.exports = { loadConfig, estimate, savingsFactor, savingsInfo, recordImpact, readImpact };

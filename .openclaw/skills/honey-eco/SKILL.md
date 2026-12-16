@@ -22,7 +22,7 @@ Then report terse — tokens, CO₂e (g), water (mL), and the `saved` line — i
 
 ## Two numbers, two epistemic statuses — never merge them
 
-- **CO₂e and water are computed** from this session's real tokens (input, cache, output) through the estimator.
+- **CO₂e and water are computed** from this session's real tokens (input, cache, output) through the estimator. GreenPT models (via `honey launch`) instead use GreenPT's measured per-reply figures, marked `GreenPT measured`.
 - **`saved` is not.** It is a *modelled counterfactual* — how many tokens a no-Honey run
   would have emitted — taken from a committed bench stamp. Always pass through the
   `basis:` line the script prints (stamp, model, n, p). Never state a savings figure

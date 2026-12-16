@@ -10,6 +10,7 @@
 
 const http = require("http");
 const crypto = require("crypto");
+const { recordImpact } = require("../hooks/eco.js");
 
 const DEFAULT_BASE = process.env.GREENPT_BASE_URL || "https://api.greenpt.ai/v1";
 const uid = (p) => p + crypto.randomUUID().replace(/-/g, "");
@@ -133,9 +134,11 @@ async function openUpstream(base, key, chat, signal) {
 }
 
 // Normalizes the chat-completion SSE stream to {t:text|tool|args|end} events.
-async function* events(r) {
+// onImpact gets GreenPT's measured `impact` (final chunk) once the stream ends.
+async function* events(r, onImpact) {
   let reason = "stop";
   let usage = {};
+  let impact = null;
   let buf = "";
   const seen = new Map();
   const dec = new TextDecoder();
@@ -150,6 +153,7 @@ async function* events(r) {
       if (data === "[DONE]") continue;
       const c = JSON.parse(data);
       if (c.usage) usage = c.usage;
+      if (c.impact) impact = c.impact;
       const ch = c.choices && c.choices[0];
       if (!ch) continue;
       if (ch.finish_reason) reason = ch.finish_reason;
@@ -165,6 +169,7 @@ async function* events(r) {
       }
     }
   }
+  if (impact && onImpact) onImpact(impact);
   yield { t: "end", reason, usage };
 }
 
@@ -310,13 +315,17 @@ function createProxy({ key, token, model, models = [], base = DEFAULT_BASE }) {
         ? json(status, { type: "error", error: { type: "api_error", message: e.message } })
         : json(status, { error: { type: "upstream_error", message: e.message } });
     }
+    // Claude Code drops unknown usage fields from its transcript, so measured impact goes
+    // to a per-session file the statusline reads (hooks/eco.js readImpact).
+    const sid = req.headers["x-claude-code-session-id"];
+    const evs = events(upstream, (i) => sid && recordImpact(sid, use, i));
     const stream = body.stream === true;
     if (stream) res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
     const write = stream ? (ev, data) => res.write(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`) : () => {};
     try {
       const out = route === "anthropic"
-        ? await toAnthropic(events(upstream), use, write)
-        : await toResponses(events(upstream), use, write, custom);
+        ? await toAnthropic(evs, use, write)
+        : await toResponses(evs, use, write, custom);
       stream ? res.end() : json(200, out);
     } catch (e) {
       if (abort.signal.aborted) return;

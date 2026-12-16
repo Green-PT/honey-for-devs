@@ -41,10 +41,11 @@ function ecoSuffix(mode, input) {
   if (!tx || !fs.existsSync(tx)) return "";
 
   const perModel = tokensByModel(tx);
+  const impact = eco.readImpact(tx);
 
   let gco2 = 0, water = 0, tokens = 0, topModel = null, topTokens = 0;
   for (const [model, t] of Object.entries(perModel)) {
-    const e = eco.estimate(model, t, cfg);
+    const e = eco.estimate(model, { ...t, impact: impact[model] }, cfg);
     gco2 += e.gco2;
     water += e.waterMl;
     tokens += t.output;

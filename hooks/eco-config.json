@@ -64,6 +64,11 @@
       "water_excl_hydro_ml_per_1k_eff": 1.7816
     }
   },
+  "_greenpt_note": "GreenPT models are not estimated: GreenPT measures each reply and returns `impact` {energy Wms, emissions ugCO2e} (method: https://docs.greenpt.ai/sustainability/carbon-calculations — measured inference time x cluster overhead x PUE, hourly datacentre grid intensity from Nodera). Water = energy / PUE x on-site WUE, GreenPT's published Scaleway Paris DC5 2024 figures (https://docs.greenpt.ai/sustainability). On-site only: GreenPT publishes no off-site (electricity-generation) water factor, so this is lower-bound next to the SAEF figures.",
+  "greenpt": {
+    "pue": 1.25,
+    "wue_l_per_kwh": 0.25
+  },
   "_savings_note": "Output-token reduction vs a no-Honey baseline. Saved CO2/water = the saved output tokens through the same token method, so the saving is a small share of a cache-heavy agentic session's footprint (input and cache reads count too). This is a MODELLED counterfactual carried over from the benchmark — it is NOT measured for the session being reported, and every consumer must say so. 'full' is the paired per-task median from the committed stamp in savings_provenance (all task tiers, not the flattering code-only slice); lite/ultra keep their historical ratio to 'full' and remain extrapolations, never measured. Per tier on the same stamp: code -39% (p=0.007), user-facing -7% (ns, p=0.673), agent-to-agent -49% (n=2). $ savings run lower than CO2 since input isn't cut — and can go negative on a cold session.",
   "savings_vs_baseline": {
     "lite": 0.17,

@@ -15,7 +15,8 @@ function fakeUpstream() {
     { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, id: 'call_1', function: { name: 'get_weather' } }] } }] },
     { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: '{"city":' } }] } }] },
     { choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: '"Ams"}' } }] }, finish_reason: 'tool_calls' }] },
-    { choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } },
+    { choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 },
+      impact: { version: '20250922', energy: { total: 8666, unit: 'Wms' }, emissions: { total: 176, unit: 'ugCO2e' } } },
   ];
   const server = http.createServer(async (req, res) => {
     let raw = '';
@@ -87,4 +88,30 @@ test('proxy streams Anthropic and Responses dialects from one chat stream', asyn
   assert.equal(done.response.output[0].content[0].text, 'Let me check.');
   assert.deepEqual(done.response.output[1], { type: 'custom_tool_call', id: done.response.output[1].id, status: 'completed', call_id: 'call_1', name: 'get_weather', input: '' });
   assert.equal(done.response.usage.total_tokens, 15);
+});
+
+test("GreenPT's measured impact is summed per Claude Code session and drives the estimate", async (t) => {
+  const fs = require('fs'), os = require('os'), path = require('path');
+  const eco = require('../hooks/eco.js');
+  const prev = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'honey-impact-'));
+  const { server: up } = fakeUpstream();
+  const base = (await listen(up)) + '/v1';
+  const proxy = createProxy({ key: 'k', token: 'local', model: 'glm', models: ['glm'], base });
+  const url = await listen(proxy);
+  t.after(() => (up.close(), proxy.close(), (process.env.XDG_CONFIG_HOME = prev)));
+  const post = (sid) => fetch(url + '/v1/messages', { method: 'POST', body: JSON.stringify({ model: 'glm', messages: [] }),
+    headers: { 'x-api-key': 'local', 'content-type': 'application/json', 'x-claude-code-session-id': sid } }).then((r) => r.json());
+
+  await post('s-1');
+  await post('s-1');
+  await post('../escape'); // not a session id: ignored, nothing written outside impact/
+  assert.deepEqual(eco.readImpact('/x/s-1.jsonl'), { glm: { energy_wms: 17332, emissions_ug: 352, replies: 2 } });
+  assert.deepEqual(fs.readdirSync(path.join(process.env.XDG_CONFIG_HOME, 'honey', 'impact')), ['s-1.json']);
+
+  const e = eco.estimate('glm', { output: 10, impact: eco.readImpact('/x/s-1.jsonl').glm });
+  assert.equal(e.class, 'measured');
+  assert.equal(e.gco2, 352e-6);
+  assert.ok(Math.abs(e.waterMl - (17332 / 3.6e9 / 1.25) * 0.25 * 1000) < 1e-12);
+  assert.equal(eco.estimate('glm', { output: 10 }).class, 'C', 'no measurement: SAEF class estimate');
 });

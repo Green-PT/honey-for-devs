@@ -137,3 +137,5 @@ MIT — see [LICENSE](LICENSE).
 The carbon and water factors in `hooks/eco-config.json` are a subset of the
 [SAEF dataset v3.2.0](https://doi.org/10.5281/zenodo.24460344) by G. Llopis-Garcia,
 under **CC BY 4.0**. See [NOTICE](NOTICE) for details.
+GreenPT models use GreenPT's own measured figures
+([method](https://docs.greenpt.ai/sustainability/carbon-calculations)) instead.

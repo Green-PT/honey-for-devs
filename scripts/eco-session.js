@@ -62,17 +62,19 @@ for (const line of fs.readFileSync(tx, "utf8").split("\n")) {
   t.cache_write += u.cache_creation_input_tokens || 0;
 }
 
+const impact = eco.readImpact(tx);
 const sum = { gco2: 0, gco2High: 0, waterMl: 0, waterMlExclHydro: 0, energyKwh: 0, effTokens: 0 };
 let tokens = 0, topModel = null, topTokens = 0;
 console.log(`transcript : ${tx}`);
 console.log(`mode       : ${mode}`);
 for (const [model, t] of Object.entries(perModel)) {
   if (!t.output) continue;
-  const e = eco.estimate(model, t, cfg);
+  const e = eco.estimate(model, { ...t, impact: impact[model] }, cfg);
   for (const k of Object.keys(sum)) sum[k] += e[k];
   tokens += t.output;
   if (t.output > topTokens) { topTokens = t.output; topModel = model; }
-  console.log(`  ${model.padEnd(28)} class ${e.class} (${cfg.classes[e.class].label})  ` +
+  const basis = e.class === "measured" ? `GreenPT measured, ${impact[model].replies} replies` : `class ${e.class} (${cfg.classes[e.class].label})`;
+  console.log(`  ${model.padEnd(28)} ${basis}  ` +
     `in ${t.input} · out ${t.output} · cache-r ${t.cache_read} · cache-w ${t.cache_write}  -> ${e.gco2.toFixed(2)} g`);
 }
 if (!tokens) { console.error("no output tokens in transcript"); process.exit(1); }
