@@ -139,4 +139,11 @@ function readImpact(transcriptPath) {
   }
 }
 
-module.exports = { loadConfig, estimate, savingsFactor, savingsInfo, recordImpact, readImpact };
+// Two significant figures, so small measured figures (GreenPT: µg CO2e, sub-mL water per
+// reply) don't round to 0. Below 0.001 prints "<0.001" rather than exponent notation.
+function num(v) {
+  if (v >= 100) return String(Math.round(v));
+  return v >= 0.001 || v === 0 ? String(+v.toPrecision(2)) : "<0.001";
+}
+
+module.exports = { loadConfig, estimate, savingsFactor, savingsInfo, recordImpact, readImpact, num };

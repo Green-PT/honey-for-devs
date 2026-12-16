@@ -33,3 +33,7 @@ test("cache reads weigh 0.05, cache writes as fresh input, a number is output on
   assert.equal(e(1000), e({ output: 1000 }));
   close(eco.estimate("claude-opus-5-5", { output: 1339 }, cfg).waterMl, 3.1599); // 1k effective, class C
 });
+
+test("num keeps two significant figures so measured micro-figures don't print as 0", () => {
+  assert.deepEqual([0, 0.0004, 0.0312, 0.011, 1.234, 12.34, 146.69].map(eco.num), ["0", "<0.001", "0.031", "0.011", "1.2", "12", "147"]);
+});

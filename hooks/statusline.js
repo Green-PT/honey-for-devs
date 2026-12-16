@@ -113,10 +113,10 @@ function tokensByModel(tx) {
 }
 
 function ml(v) {
-  return v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}L` : `${Math.round(v)}mL`;
+  return v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}L` : `${require("./eco.js").num(v)}mL`;
 }
 
 function g(v) {
   if (v >= 1000) return `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)}kg`;
-  return v >= 100 ? `${Math.round(v)}g` : v >= 1 ? `${v.toFixed(1)}g` : `${v.toFixed(2)}g`;
+  return `${require("./eco.js").num(v)}g`;
 }

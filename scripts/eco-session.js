@@ -75,14 +75,14 @@ for (const [model, t] of Object.entries(perModel)) {
   if (t.output > topTokens) { topTokens = t.output; topModel = model; }
   const basis = e.class === "measured" ? `GreenPT measured, ${impact[model].replies} replies` : `class ${e.class} (${cfg.classes[e.class].label})`;
   console.log(`  ${model.padEnd(28)} ${basis}  ` +
-    `in ${t.input} · out ${t.output} · cache-r ${t.cache_read} · cache-w ${t.cache_write}  -> ${e.gco2.toFixed(2)} g`);
+    `in ${t.input} · out ${t.output} · cache-r ${t.cache_read} · cache-w ${t.cache_write}  -> ${eco.num(e.gco2)} g · ${eco.num(e.waterMl)} mL`);
 }
 if (!tokens) { console.error("no output tokens in transcript"); process.exit(1); }
 
 console.log(`output tok : ${tokens.toLocaleString()}  (effective tokens: ${Math.round(sum.effTokens).toLocaleString()})`);
-console.log(`energy     : ${(sum.energyKwh * 1000).toFixed(1)} Wh  (facility)`);
-console.log(`CO2e       : ${sum.gco2.toFixed(2)} g  (high case ${sum.gco2High.toFixed(2)} g)`);
-console.log(`water      : ${sum.waterMl.toFixed(0)} mL  (${sum.waterMlExclHydro.toFixed(0)} mL excl. hydro evaporation)`);
+console.log(`energy     : ${eco.num(sum.energyKwh * 1000)} Wh  (facility)`);
+console.log(`CO2e       : ${eco.num(sum.gco2)} g  (high case ${eco.num(sum.gco2High)} g)`);
+console.log(`water      : ${eco.num(sum.waterMl)} mL  (${eco.num(sum.waterMlExclHydro)} mL excl. hydro evaporation)`);
 
 // The CO2-per-token figure above is computed from this session. The savings figure is
 // NOT — it is a modelled counterfactual from a committed bench stamp, so it is labelled
@@ -91,7 +91,7 @@ const sv = eco.savingsInfo(cfg, mode, topModel);
 if (sv) {
   let saved = 0;
   for (const [model, t] of Object.entries(perModel)) saved += eco.estimate(model, t.output * sv.k, cfg).gco2;
-  console.log(`saved      : ~${saved.toFixed(2)} g CO2e  (assumes ${Math.round(sv.R * 100)}% fewer output tokens than a no-Honey run; input is not cut)`);
+  console.log(`saved      : ~${eco.num(saved)} g CO2e  (assumes ${Math.round(sv.R * 100)}% fewer output tokens than a no-Honey run; input is not cut)`);
   console.log(`  basis    : ${sv.label}`);
 } else {
   console.log(`saved      : —  (no committed bench stamp covers ${topModel || "this model"}; run bench/ on it rather than extrapolating)`);
