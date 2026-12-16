@@ -10,6 +10,8 @@ tagged on `main`.
   run Claude Code and Codex on the GreenPT models a coding-plan API key includes, through
   a local proxy that translates the Anthropic Messages and OpenAI Responses APIs to
   GreenPT's Chat Completions.
+- `honey check [--json]` and `honey login` report whether a key is a coding plan or a
+  pay-as-you-go key (credits left), and default to a chat-capable model.
 
 ### Changed
 - CO₂ now uses the token-based method of Llopis-Garcia (2026, *Sustainable Production

@@ -3,6 +3,7 @@
 //
 //   honey login                      save your GreenPT API key (prompted, or piped on stdin)
 //   honey logout                     forget the saved key
+//   honey check [--json]             coding plan or pay-as-you-go? (key on stdin, else the saved one)
 //   honey models                     list models your key can use
 //   honey launch claude [args…]      run Claude Code on GreenPT
 //   honey launch codex  [args…]      run Codex on GreenPT
@@ -49,6 +50,33 @@ async function listModels(key) {
   return (await r.json()).data.map((m) => m.id);
 }
 
+// shortcut: name-based; embedding/rerank/speech models can't drive an agent.
+// Revisit if GreenPT's /models starts reporting capabilities.
+const NOT_CHAT = /bge|embed|rerank|whisper|tts|guard/i;
+const defaultModel = (models) => models.find((m) => !NOT_CHAT.test(m)) || models[0];
+
+// Pay-as-you-go completions carry an `x-credits-remaining` header; coding-plan
+// completions don't (verified on both key types, 2026-12). One 1-token request
+// tells them apart; /v1/models answers identically for both.
+async function keyInfo(key) {
+  const models = await listModels(key);
+  if (!models.length) die("your key has no models available");
+  const r = await fetch(BASE + "/chat/completions", {
+    method: "POST",
+    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+    body: JSON.stringify({ model: defaultModel(models), max_tokens: 1, messages: [{ role: "user", content: "hi" }] }),
+  }).catch((e) => die(`cannot reach ${BASE}: ${e.message}`));
+  const credits = r.headers.get("x-credits-remaining");
+  if (!r.ok && credits === null) die(`GreenPT /chat/completions returned ${r.status}`);
+  const base = { models, default: defaultModel(models) };
+  return credits === null ? { plan: "coding", credits: null, ...base } : { plan: "payg", credits: Number(credits), ...base };
+}
+
+const describe = (i) =>
+  i.plan === "coding"
+    ? `Coding plan · ${i.models.length} models`
+    : `Pay-as-you-go key · ${Math.floor(i.credits).toLocaleString("en-US")} credits left · ${i.models.length} models`;
+
 function ask(question, hidden) {
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout, terminal: true });
   if (hidden) rl._writeToOutput = (s) => rl.output.write(s.startsWith(question) ? s : "");
@@ -84,7 +112,7 @@ async function pickModel(key, flag) {
     const n = Number(await ask(`Model [1-${models.length}, default 1]: `)) || 1;
     model = models[Math.min(Math.max(n, 1), models.length) - 1];
   }
-  model = model || models[0];
+  model = model || defaultModel(models);
   if (model !== cfg.model && !process.env.GREENPT_API_KEY) save({ ...load(), model });
   return { model, models };
 }
@@ -133,9 +161,12 @@ async function main() {
   if (cmd === "login") {
     const key = await readKey();
     if (!key) die("no key given");
-    const models = await listModels(key);
+    const info = await keyInfo(key);
     save({ ...load(), key });
-    console.log(`Saved to ${CONFIG}. Models: ${models.join(", ")}`);
+    console.log(`${describe(info)}. Saved to ${CONFIG}.\nModels: ${info.models.join(", ")}`);
+  } else if (cmd === "check") {
+    const info = await keyInfo(process.stdin.isTTY ? apiKey() : await readKey());
+    console.log(argv.includes("--json") ? JSON.stringify(info) : describe(info));
   } else if (cmd === "logout") {
     const { key, ...rest } = load();
     save(rest);
@@ -171,7 +202,7 @@ async function main() {
     console.log(`  Anthropic API:  ANTHROPIC_BASE_URL=${url}  ANTHROPIC_AUTH_TOKEN=${token}`);
     console.log(`  Responses API:  base_url=${url}/v1  api key=${token}`);
   } else {
-    console.log(fs.readFileSync(__filename, "utf8").split("\n").slice(1, 12).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+    console.log(fs.readFileSync(__filename, "utf8").split("\n").slice(1, 13).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
     process.exit(cmd && cmd !== "help" && cmd !== "--help" ? 1 : 0);
   }
 }

@@ -102,7 +102,8 @@ honey launch codex
 ```
 
 `honey login` checks the key and stores it in `~/.config/honey/greenpt.json`
-(mode 600). `honey models` lists your models; `--model <id>` picks one, and the
+(mode 600). It tells a coding plan (flat rate) from a pay-as-you-go key (credits);
+`honey check --json` prints that for scripts and the Mac app. `honey models` lists your models; `--model <id>` picks one, and the
 choice is remembered. Arguments after the agent name pass through
 (`honey launch claude -p "fix the test"`). `GREENPT_API_KEY` overrides the saved key.
 
