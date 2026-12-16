@@ -5,6 +5,12 @@ tagged on `main`.
 
 ## Unreleased
 
+### Added
+- `honey` CLI: `honey login`, `honey models`, `honey launch claude|codex` and `honey serve`
+  run Claude Code and Codex on the GreenPT models a coding-plan API key includes, through
+  a local proxy that translates the Anthropic Messages and OpenAI Responses APIs to
+  GreenPT's Chat Completions.
+
 ### Changed
 - CO₂ now uses the token-based method of Llopis-Garcia (2026, *Sustainable Production
   and Consumption* 70, doi:10.1016/j.spc.2026.11.003) with SAEF v3.2.0 factors (CC BY

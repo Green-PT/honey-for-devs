@@ -6,6 +6,7 @@
   "repository": "github:Green-PT/honey-for-devs",
   "homepage": "https://github.com/Green-PT/honey-for-devs",
   "bin": {
+    "honey": "bin/honey.js",
     "honey-install": "bin/install.js",
     "eso": "bin/eso.js",
     "eson": "bin/eso.js",
