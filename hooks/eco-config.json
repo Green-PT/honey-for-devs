@@ -6,7 +6,7 @@
     "w_cache": 0.05,
     "d": 1.339
   },
-  "_class_note": "Closed models are classed by vendor tier word, as the paper prescribes (small: haiku/mini/nano/flash/lite/luna/terra; standard: sonnet, gpt-4o, gpt-4.1, gemini pro; frontier: opus, fable, mythos, gpt-5/6, astra, sol, o-series, codex). First rule hit wins; '-mini' keeps its dash so 'gemini' does not read as mini. Unmapped -> C (highest intensity). A class value is the mean of its measured open-weight members, an assumption to disclose for closed models.",
+  "_class_note": "Closed models are classed by vendor tier word, as the paper prescribes (small: haiku/mini/nano/flash/lite/luna/terra; standard: sonnet, gpt-4o, gpt-4.1, gemini pro; frontier: opus, fable, mythos, gpt-5/6, astra, sol, o-series, codex). First rule hit wins; '-mini' keeps its dash so 'gemini' does not read as mini. Unmapped -> C (highest intensity). A class value is the mean of its measured open-weight members, an assumption to disclose for closed models. The class C rule only marks ids as known frontier models: an id that hits no rule is still class C but flagged `assumed`, so reports can disclose it.",
   "class_rules": [
     {
       "match": [
@@ -32,6 +32,21 @@
         "gemini"
       ],
       "class": "B"
+    },
+    {
+      "match": [
+        "opus",
+        "fable",
+        "mythos",
+        "gpt-5",
+        "gpt-6",
+        "astra",
+        "-sol",
+        "codex",
+        "o1",
+        "o3"
+      ],
+      "class": "C"
     }
   ],
   "default_class": "C",

@@ -106,12 +106,20 @@ test("GreenPT's measured impact is summed per Claude Code session and drives the
   await post('s-1');
   await post('s-1');
   await post('../escape'); // not a session id: ignored, nothing written outside impact/
-  assert.deepEqual(eco.readImpact('/x/s-1.jsonl'), { glm: { energy_wms: 17332, emissions_ug: 352, replies: 2 } });
+  const m = eco.readImpact('/x/s-1.jsonl').glm;
+  assert.deepEqual(m, { energy_wms: 17332, emissions_ug: 352, replies: 2, input: 20, output: 10, cache_read: 0 });
   assert.deepEqual(fs.readdirSync(path.join(process.env.XDG_CONFIG_HOME, 'honey', 'impact')), ['s-1.json']);
 
-  const e = eco.estimate('glm', { output: 10, impact: eco.readImpact('/x/s-1.jsonl').glm });
+  // Fully covered by the measurement: GreenPT's figures only.
+  const e = eco.estimate('glm', { input: 20, output: 10, impact: m });
   assert.equal(e.class, 'measured');
   assert.equal(e.gco2, 352e-6);
+  assert.equal(e.energyKwh, 17332 / 3.6e9);
   assert.ok(Math.abs(e.waterMl - (17332 / 3.6e9 / 1.25) * 0.25 * 1000) < 1e-12);
+  // Tokens beyond the measured replies (older, unrecorded ones) add the SAEF estimate.
+  const extra = { input: 1000, output: 500 };
+  const mixed = eco.estimate('glm', { input: 1020, output: 510, impact: m });
+  assert.ok(Math.abs(mixed.gco2 - (352e-6 + eco.estimate('glm', extra).gco2)) < 1e-12);
+  assert.ok(Math.abs(mixed.waterMl - (e.waterMl + eco.estimate('glm', extra).waterMl)) < 1e-12);
   assert.equal(eco.estimate('glm', { output: 10 }).class, 'C', 'no measurement: SAEF class estimate');
 });

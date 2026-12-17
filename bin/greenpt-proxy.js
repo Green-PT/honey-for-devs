@@ -169,7 +169,7 @@ async function* events(r, onImpact) {
       }
     }
   }
-  if (impact && onImpact) onImpact(impact);
+  if (impact && onImpact) onImpact(impact, usage);
   yield { t: "end", reason, usage };
 }
 
@@ -214,7 +214,8 @@ async function toAnthropic(evs, model, write) {
       const u = e.usage;
       msg.stop_reason = STOP[e.reason] || "end_turn";
       msg.usage = {
-        input_tokens: u.prompt_tokens || 0,
+        // OpenAI prompt_tokens includes cached tokens; Anthropic input_tokens excludes them.
+        input_tokens: (u.prompt_tokens || 0) - (u.prompt_tokens_details?.cached_tokens || 0),
         output_tokens: u.completion_tokens || 0,
         cache_read_input_tokens: u.prompt_tokens_details?.cached_tokens || 0,
       };
@@ -318,7 +319,7 @@ function createProxy({ key, token, model, models = [], base = DEFAULT_BASE }) {
     // Claude Code drops unknown usage fields from its transcript, so measured impact goes
     // to a per-session file the statusline reads (hooks/eco.js readImpact).
     const sid = req.headers["x-claude-code-session-id"];
-    const evs = events(upstream, (i) => sid && recordImpact(sid, use, i));
+    const evs = events(upstream, (i, u) => sid && recordImpact(sid, use, i, u));
     const stream = body.stream === true;
     if (stream) res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
     const write = stream ? (ev, data) => res.write(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`) : () => {};
