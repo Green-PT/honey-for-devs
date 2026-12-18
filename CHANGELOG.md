@@ -37,6 +37,12 @@ tagged on `main`.
 
 ### Fixed
 - The CO₂ badge never rendered since 1.4.0: the statusline referenced a removed `DIR`.
+- GreenPT proxy: non-ASCII text split across network chunks no longer arrives corrupted; a
+  tool call cut off by `max_tokens` ends as such instead of as an error; upstream errors and
+  dropped streams are reported; parallel tool calls keep their own arguments.
+- `honey login` gives set-up apps the new key's models; `honey logout` undoes their setup
+  first. `--remove` keeps a default model picked since, and commented configs are backed up
+  on every rewrite.
 
 ### Removed
 - `hooks/eco-models.json`, `scripts/eco_report.py`, `scripts/build-eco-models.py`.
