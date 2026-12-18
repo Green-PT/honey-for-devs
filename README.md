@@ -9,7 +9,7 @@
 cross-tool coding skill that cuts the output tokens AI coding agents spend —
 making them emit less code *and* less prose without losing correctness. It works
 with **Claude (claude.ai and the API), Claude Code, Cursor, GitHub Copilot, Codex, Gemini CLI, Windsurf, Cline,
-OpenClaw, oh-my-pi, Kiro, Kilo Code, Hermes Agent, Kimi Code, Devin CLI, Grok Build, Qoder,
+OpenClaw, oh-my-pi, Kiro, Kilo Code, Hermes Agent, Lumo Code, Kimi Code, Devin CLI, Grok Build, Qoder,
 Antigravity, and CodeBuddy**. Three independent levers, applied reflexively:
 
 1. **Less code** — YAGNI first. Walk a ladder (does it need to exist? → stdlib →
@@ -76,6 +76,15 @@ repo's top-level folders and shared helpers, so the agent reuses before it write
 (`HONEY_MAP=0` turns the map off). A 🍯 badge shows the
 active mode in your statusline. If your client autocompletes `/honey` to
 `honey:honey`, that's the same command.
+
+### Lumo Code (plugin)
+
+```shell
+lumo plugin add github:veroes21/honey
+```
+
+Then `/honey` **once** to turn it on (`/honey lite|full|ultra|off`). Details:
+[docs/lumo.md](docs/lumo.md).
 
 Every other platform (Codex, Cursor, Copilot, Gemini CLI, Windsurf, Cline, Kiro, plain
 Claude and ChatGPT, …) and the one-line installer: [docs/platforms.md](docs/platforms.md).
