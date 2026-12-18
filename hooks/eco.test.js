@@ -37,3 +37,45 @@ test("cache reads weigh 0.05, cache writes as fresh input, a number is output on
 test("num keeps two significant figures so measured micro-figures don't print as 0", () => {
   assert.deepEqual([0, 0.0004, 0.0312, 0.011, 1.234, 12.34, 146.69].map(eco.num), ["0", "<0.001", "0.031", "0.011", "1.2", "12", "147"]);
 });
+
+// The class factors re-derived from the method's stated constants (eco-config.json
+// _scope; paper §4): electricity = facility energy x grid; water = on-site WUE x server
+// energy (facility / PUE) + off-site EWIF x facility energy. Embodied and construction
+// per class are the paper's §4.4 values. Catches a factor typed wrong in the config.
+test("footprint and water factors follow from grid, PUE, WUE and EWIF", () => {
+  const GRID = 0.4832, PUE = 1.2, WUE = 0.55, EWIF = 3.142, EWIF_EXCL_HYDRO = 1.572;
+  const fixed = { A: 0.00089 + 0.00046, B: 0.00334 + 0.0015, C: 0.01284 + 0.0056 }; // kg/M eff
+  for (const [cls, f] of Object.entries(cfg.classes)) {
+    close(f.footprint_kg_per_m_eff, f.facility_kwh_per_m_eff * GRID + fixed[cls], 2e-3);
+    const onsite = (f.facility_kwh_per_m_eff / PUE) * WUE; // L per M eff = mL per 1k eff
+    close(f.water_ml_per_1k_eff, onsite + f.facility_kwh_per_m_eff * EWIF, 2e-3);
+    close(f.water_excl_hydro_ml_per_1k_eff, onsite + f.facility_kwh_per_m_eff * EWIF_EXCL_HYDRO, 2e-3);
+  }
+});
+
+// SOMA's own headline: one 1,210-token exchange (928 in + 282 out) uses 0.029 Wh (A)
+// to 0.35 Wh (C) — https://somaai.earth/ai-footprint.
+test("energy per exchange matches SOMA's published 0.029-0.35 Wh range", () => {
+  const wh = (m) => eco.estimate(m, { input: 928, output: 282 }, cfg).energyKwh * 1000;
+  close(wh("claude-haiku-5-5"), 0.029, 0.05);
+  close(wh("claude-opus-5-5"), 0.35, 0.05);
+});
+
+test("unknown ids are class C and flagged assumed; known frontier ids are not", () => {
+  assert.equal(eco.estimate("claude-opus-5-5", 1, cfg).assumed, false);
+  assert.equal(eco.estimate("gpt-5.5-codex", 1, cfg).assumed, false);
+  const u = eco.estimate("some-new-model", 1, cfg);
+  assert.equal(u.class, "C");
+  assert.equal(u.assumed, true);
+});
+
+// GreenPT reports energy in W·ms and CO2e in µg. A live reply (2026-12-16) gave 8666 Wms
+// and 176 µg: read with those units that is 73 g/kWh, a low-carbon grid as GreenPT claims
+// (Paris DC5). Misreading the unit (mWh, J) would give an impossible intensity.
+test("GreenPT impact units: W·ms and µg give a plausible grid intensity", () => {
+  const e = eco.estimate("glm-5.3-flash", { impact: { energy_wms: 8666, emissions_ug: 176 } }, cfg);
+  close(e.energyKwh * 1000, 8666 / 3.6e6); // 0.0024 Wh
+  const gPerKwh = e.gco2 / e.energyKwh;
+  assert.ok(gPerKwh > 10 && gPerKwh < 500, `${gPerKwh} g/kWh`);
+  close(e.waterMl, (e.energyKwh / 1.25) * 0.25 * 1000);
+});

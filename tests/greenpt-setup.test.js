@@ -66,3 +66,88 @@ test('terminal: one marked block in .zshrc, removed cleanly', () => {
   APPS.terminal.remove();
   assert.equal(fs.readFileSync(rc, 'utf8'), 'export A=1\n');
 });
+
+test('opencode: commented files keep strings and get a fresh backup each rewrite', () => {
+  const file = path.join(home, '.config/opencode/opencode.jsonc');
+  const text = '{\n // mine\n "model": "other/m", "cmd": "rm {a,} [b, ]",\n}';
+  write(file, text);
+  const state = {};
+  const { note } = APPS.opencode.setup(ctx(state));
+  assert.equal(read(file).cmd, 'rm {a,} [b, ]');
+  const backup = note.match(/original at (\S+)$/)[1].replace('~', home);
+  assert.equal(fs.readFileSync(backup, 'utf8'), text);
+  APPS.opencode.remove({ state });
+  assert.deepEqual(read(file), { model: 'other/m', cmd: 'rm {a,} [b, ]' }, 'no empty greenpt block left');
+});
+
+test('remove keeps a default model the user picked after setup', () => {
+  const file = path.join(home, '.config/opencode/opencode.jsonc');
+  const pi = path.join(home, '.pi/agent/settings.json');
+  write(file, '{"model":"old/m"}');
+  write(pi, '{"defaultProvider":"old","defaultModel":"m"}');
+  const state = {};
+  for (const a of ['opencode', 'pi']) APPS[a].setup(ctx(state));
+  write(file, JSON.stringify({ ...read(file), model: 'openai/new' }));
+  write(pi, JSON.stringify({ defaultProvider: 'openai', defaultModel: 'new' }));
+  for (const a of ['opencode', 'pi']) APPS[a].remove({ state });
+  assert.equal(read(file).model, 'openai/new');
+  assert.deepEqual(read(pi), { defaultProvider: 'openai', defaultModel: 'new' });
+  assert.deepEqual(state, {});
+});
+
+test('opencode: a .jsonc added after setup moves the setup, and remove clears both', () => {
+  const dir = path.join(home, '.config/opencode');
+  fs.rmSync(dir, { recursive: true });
+  write(path.join(dir, 'opencode.json'), '{"model":"a/b"}');
+  const state = {};
+  APPS.opencode.setup(ctx(state));
+  write(path.join(dir, 'opencode.jsonc'), '{"model":"c/d"}');
+  APPS.opencode.setup(ctx(state));
+  assert.deepEqual(read(path.join(dir, 'opencode.json')), { model: 'a/b' });
+  APPS.opencode.remove({ state });
+  assert.deepEqual(read(path.join(dir, 'opencode.jsonc')), { model: 'c/d' });
+});
+
+test('pi: a broken settings.json changes nothing', () => {
+  const dir = path.join(home, '.pi/agent');
+  write(path.join(dir, 'models.json'), '{"providers":{}}');
+  write(path.join(dir, 'settings.json'), '{oops');
+  const state = {};
+  assert.throws(() => APPS.pi.setup(ctx(state)), /not valid JSON/);
+  assert.equal(fs.readFileSync(path.join(dir, 'models.json'), 'utf8'), '{"providers":{}}');
+  assert.deepEqual(state, {});
+  fs.rmSync(dir, { recursive: true });
+});
+
+test('login refreshes set-up apps, logout undoes them before deleting the key', async (t) => {
+  const http = require('http');
+  const { execFile } = require('child_process');
+  const server = http.createServer((req, res) => {
+    const models = req.headers.authorization === 'Bearer k1' ? ['m1'] : ['m2', 'm3'];
+    res.end(JSON.stringify(req.method === 'GET' ? { data: models.map((id) => ({ id })) } : {}));
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => server.close());
+  const h = fs.mkdtempSync(path.join(os.tmpdir(), 'honey-cli-'));
+  const env = { ...process.env, HOME: h, XDG_CONFIG_HOME: path.join(h, '.config'), GREENPT_BASE_URL: `http://127.0.0.1:${server.address().port}/v1`, GREENPT_API_KEY: '' };
+  const honey = (args, stdin = '') => new Promise((done) => {
+    const p = execFile(process.execPath, [path.join(__dirname, '../bin/honey.js'), ...args], { env }, (err, out, e) => done({ code: err ? err.code : 0, out: out + e }));
+    p.stdin.end(stdin);
+  });
+  const file = path.join(h, '.config/opencode/opencode.json');
+  const keyFile = path.join(h, '.config/honey/greenpt.key');
+  write(file, '{"model":"a/b"}');
+  await honey(['login'], 'k1');
+  await honey(['setup', 'opencode']);
+  assert.deepEqual(read(file).provider.greenpt.whitelist, ['m1']);
+  assert.match((await honey(['login'], 'k2')).out, /Updated: opencode/);
+  assert.deepEqual([read(file).provider.greenpt.whitelist, read(file).model], [['m2', 'm3'], 'greenpt/m2']);
+  const good = fs.readFileSync(file);
+  write(file, '{broken');
+  assert.equal((await honey(['logout'])).code, 1);
+  assert.ok(fs.existsSync(keyFile), 'key kept while an app still needs it');
+  fs.writeFileSync(file, good);
+  assert.equal((await honey(['logout'])).code, 0);
+  assert.deepEqual(read(file), { model: 'a/b' });
+  assert.ok(!fs.existsSync(keyFile));
+});

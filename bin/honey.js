@@ -72,7 +72,8 @@ async function keyInfo(key) {
   }).catch((e) => die(`cannot reach ${BASE}: ${e.message}`));
   const credits = r.headers.get("x-credits-remaining");
   if (!r.ok && credits === null) die(`GreenPT /chat/completions returned ${r.status}`);
-  const base = { models, default: defaultModel(models) };
+  const chat = models.filter((m) => !NOT_CHAT.test(m)); // what apps get; embeddings can't drive an agent
+  const base = { models: chat, default: defaultModel(models) };
   return credits === null ? { plan: "coding", credits: null, ...base } : { plan: "payg", credits: Number(credits), ...base };
 }
 
@@ -101,6 +102,12 @@ function apiKey() {
   if (!key) die("no API key — run `honey login` or set GREENPT_API_KEY");
   return key;
 }
+
+// Points one app at GreenPT with the key's models; `state` is cfg.restore.
+const setupApp = (target, info, state) => ({
+  models: info.models.length,
+  ...target.setup({ base: BASE, models: info.models, model: info.default, state }),
+});
 
 async function pickModel(key, flag) {
   const models = await listModels(key);
@@ -154,16 +161,40 @@ async function main() {
     const key = await readKey();
     if (!key) die("no key given");
     const info = await keyInfo(key);
-    save({ ...load(), key });
+    const cfg = { restore: {}, ...load(), key };
+    const updated = [];
+    for (const [app, target] of Object.entries(SETUP.APPS)) {
+      if (!target.active(cfg.restore)) continue;
+      try {
+        setupApp(target, info, cfg.restore); // a new key can have other models
+        updated.push(app);
+      } catch (e) {
+        console.error(`honey: ${app} keeps its old model list: ${e.message}`);
+      }
+    }
+    save(cfg);
     console.log(`${describe(info)}. Saved to ${CONFIG}.\nModels: ${info.models.join(", ")}`);
+    if (updated.length) console.log(`Updated: ${updated.join(", ")}.`);
   } else if (cmd === "check") {
     const info = await keyInfo(process.stdin.isTTY ? apiKey() : await readKey());
     console.log(argv.includes("--json") ? JSON.stringify(info) : describe(info));
   } else if (cmd === "logout") {
+    // Set-up apps read the key file, so undo their setup before deleting it.
     const { key, ...rest } = load();
+    const state = (rest.restore ||= {});
+    const removed = [];
+    for (const [app, target] of Object.entries(SETUP.APPS)) {
+      try {
+        if (!target.remove({ state }).unchanged) removed.push(app);
+      } catch (e) {
+        save({ ...rest, ...(key && { key }) });
+        die(`could not undo the ${app} setup, so the key was kept: ${e.message}`);
+      }
+    }
     save(rest);
     fs.rmSync(SETUP.KEY_FILE(), { force: true });
     console.log(key ? "Key removed." : "No key was saved.");
+    if (removed.length) console.log(`GreenPT removed from: ${removed.join(", ")}.`);
   } else if (cmd === "models") {
     const models = await listModels(apiKey());
     for (const m of models) console.log((m === defaultModel(models) ? "* " : "  ") + m);
@@ -191,26 +222,20 @@ async function main() {
     const remove = argv.includes("--remove");
     const cfg = load();
     const state = (cfg.restore ||= {});
+    const key = remove ? null : apiKey();
+    const info = remove ? null : await keyInfo(key);
     let res;
-    let n = 0;
     try {
-      if (remove) res = target.remove({ state });
-      else {
-        const key = apiKey();
-        const info = await keyInfo(key);
-        SETUP.writeKeyFile(key);
-        const models = info.models.filter((m) => !NOT_CHAT.test(m));
-        n = models.length;
-        res = target.setup({ base: BASE, models, model: info.default, state });
-      }
+      res = remove ? { models: 0, ...target.remove({ state }) } : setupApp(target, info, state);
     } catch (e) {
       die(e.message);
     }
     save(cfg);
-    if (argv.includes("--json")) console.log(JSON.stringify({ app, removed: remove, models: n, ...res }));
+    if (key) SETUP.writeKeyFile(key); // after save(): GREENPT_API_KEY wins over the saved key
+    if (argv.includes("--json")) console.log(JSON.stringify({ app, removed: remove, ...res }));
     else {
       if (res.unchanged) return console.log(`${app}: Honey had not set it up; nothing changed.`);
-      console.log(remove ? `${app}: GreenPT removed from ${res.file}.` : `${app}: GreenPT set up with ${n} models in ${res.file}.`);
+      console.log(remove ? `${app}: GreenPT removed from ${res.file}.` : `${app}: GreenPT set up with ${res.models} models in ${res.file}.`);
       if (res.note) console.log(`Note: ${res.note}.`);
       if (res.restart) console.log(`Restart ${res.restart} to apply.`);
     }

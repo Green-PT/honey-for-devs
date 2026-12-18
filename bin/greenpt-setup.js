@@ -29,9 +29,9 @@ function parseJsonc(src) {
     } else if (c === '"') (str = true), (out += c);
     else if (c === "/" && src[i + 1] === "/") while (i < src.length && src[i] !== "\n") i++;
     else if (c === "/" && src[i + 1] === "*") (i = src.indexOf("*/", i + 2) + 1) || (i = src.length);
-    else out += c;
+    else out = (c === "}" || c === "]" ? out.replace(/,\s*$/, "") : out) + c;
   }
-  return { json: JSON.parse(out.replace(/,(\s*[}\]])/g, "$1")), comments: true };
+  return { json: JSON.parse(out), comments: true };
 }
 
 function readJson(file, fallback) {
@@ -43,11 +43,18 @@ function readJson(file, fallback) {
   }
 }
 
-function writeJson(file, json) {
-  if (fs.existsSync(file) && !fs.existsSync(file + ".honey-backup")) fs.copyFileSync(file, file + ".honey-backup");
+// Returns a note when rewriting drops comments: those get their own backup every time.
+function writeJson(file, json, comments) {
+  let backup = file + ".honey-backup";
+  if (comments && fs.existsSync(backup)) backup += "-" + Date.now();
+  if (fs.existsSync(file) && !fs.existsSync(backup)) fs.copyFileSync(file, backup);
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(json, null, 2) + "\n");
+  return comments ? `comments in ${path.basename(file)} were dropped; original at ${tilde(backup)}` : undefined;
 }
+
+// Restores a replaced value; null means it was not there.
+const put = (o, k, v) => (v === null || v === undefined ? delete o[k] : (o[k] = v));
 
 function writeKeyFile(key) {
   fs.mkdirSync(path.dirname(KEY_FILE()), { recursive: true, mode: 0o700 });
@@ -55,7 +62,8 @@ function writeKeyFile(key) {
   fs.chmodSync(KEY_FILE(), 0o600);
 }
 
-// Each app: setup(ctx) → { file, note?, restart? } and remove(ctx) → { file }.
+// Each app: setup(ctx) → { file, note?, restart? }, remove(ctx) → the same plus
+// { unchanged } when Honey never set it up, and active(state) → is it set up.
 // ctx = { base, models, model, state } — `state` keeps the values setup replaced, so
 // remove() puts them back. It lives in ~/.config/honey/greenpt.json (mode 600)
 // because a replaced value can be the user's own key. First setup wins: re-running
@@ -68,15 +76,18 @@ const APPS = {
       const jsonc = path.join(dir, "opencode.jsonc");
       return fs.existsSync(jsonc) ? jsonc : path.join(dir, "opencode.json");
     },
+    active: (state) => !!state.opencode,
     setup({ base, models, model, state }) {
       const file = this.file();
+      // A .jsonc added since the last setup now wins: undo the old file first.
+      if (state.opencode?.file && state.opencode.file !== file) this.remove({ state });
       const { json: cfg, comments } = readJson(file, { $schema: "https://opencode.ai/config.json" });
+      const created = !cfg.provider?.greenpt;
       const g = ((cfg.provider ||= {}).greenpt ||= {});
-      if (!("opencode" in state))
-        state.opencode = {
-          model: cfg.model ?? null, npm: g.npm ?? null, name: g.name ?? null, whitelist: g.whitelist ?? null,
-          apiKey: g.options?.apiKey ?? null, baseURL: g.options?.baseURL ?? null, added: [],
-        };
+      state.opencode ||= {
+        file, created, model: cfg.model ?? null, npm: g.npm ?? null, name: g.name ?? null, whitelist: g.whitelist ?? null,
+        apiKey: g.options?.apiKey ?? null, baseURL: g.options?.baseURL ?? null, added: [],
+      };
       g.npm ||= "@ai-sdk/openai-compatible";
       g.name ||= "GreenPT";
       g.options = { ...g.options, baseURL: base, apiKey: `{file:${tilde(KEY_FILE())}}` };
@@ -89,69 +100,81 @@ const APPS = {
       g.whitelist = models; // exactly the key's models, whatever else the catalog lists
       const active = cfg.model || "";
       if (!(active.startsWith("greenpt/") && models.includes(active.slice(8)))) cfg.model = `greenpt/${model}`;
-      writeJson(file, cfg);
-      return { file, note: comments ? `comments in ${path.basename(file)} were dropped; original at ${tilde(file)}.honey-backup` : undefined, restart: "OpenCode" };
+      return { file, note: writeJson(file, cfg, comments), restart: "OpenCode" };
     },
     remove({ state }) {
-      const file = this.file();
-      if (!state.opencode) return { file, unchanged: true }; // Honey never set it up: leave the file alone
-      const { json: cfg } = readJson(file, {});
-      const g = cfg.provider && cfg.provider.greenpt;
       const prev = state.opencode;
-      if (g && prev) {
-        const put = (o, k, v) => (v === null ? delete o[k] : (o[k] = v));
+      const file = prev?.file || this.file();
+      delete state.opencode;
+      if (!prev || !fs.existsSync(file)) return { file, unchanged: true };
+      let read;
+      try {
+        read = readJson(file, {});
+      } catch (e) {
+        state.opencode = prev; // nothing was undone: keep what a retry needs
+        throw e;
+      }
+      const { json: cfg, comments } = read;
+      const g = cfg.provider?.greenpt;
+      if (g && prev.created) {
+        delete cfg.provider.greenpt;
+        if (!Object.keys(cfg.provider).length) delete cfg.provider;
+      } else if (g) {
         for (const k of ["npm", "name", "whitelist"]) put(g, k, prev[k]);
         for (const k of ["apiKey", "baseURL"]) put((g.options ||= {}), k, prev[k]);
-        put(cfg, "model", prev.model);
         for (const m of prev.added || []) delete g.models?.[m];
+        for (const k of ["options", "models"]) if (g[k] && !Object.keys(g[k]).length) delete g[k];
       }
-      delete state.opencode;
-      writeJson(file, cfg);
-      return { file, restart: "OpenCode" };
+      // Only take back the default Honey set: the user may have picked another since.
+      if ((cfg.model || "").startsWith("greenpt/")) put(cfg, "model", prev.model);
+      return { file, note: writeJson(file, cfg, comments), restart: "OpenCode" };
     },
   },
 
   pi: {
     dir: () => process.env.PI_CODING_AGENT_DIR || path.join(home(), ".pi", "agent"),
-    setup({ base, models, model, state }) {
+    active: (state) => "piProvider" in state,
+    // Both files are read before either is written, so a broken one changes nothing.
+    read() {
       const file = path.join(this.dir(), "models.json");
-      const { json: cfg } = readJson(file, {});
-      const prev = (cfg.providers ||= {}).greenpt || {};
-      if (!("piProvider" in state)) state.piProvider = cfg.providers.greenpt ?? null;
+      const sfile = path.join(this.dir(), "settings.json");
+      return { file, sfile, m: readJson(file, {}), s: readJson(sfile, {}) };
+    },
+    write({ file, sfile, m, s }) {
+      const notes = [writeJson(file, m.json, m.comments), writeJson(sfile, s.json, s.comments)];
+      return { file, note: notes.filter(Boolean).join("; ") || undefined }; // pi re-reads models.json on every /model: no restart
+    },
+    setup({ base, models, model, state }) {
+      const f = this.read();
+      const providers = (f.m.json.providers ||= {});
+      const prev = providers.greenpt || {};
+      if (!this.active(state)) {
+        state.piProvider = providers.greenpt ?? null;
+        state.piDefault = { provider: f.s.json.defaultProvider ?? null, model: f.s.json.defaultModel ?? null };
+      }
       const byId = Object.fromEntries((prev.models || []).map((m) => [m.id, m]));
-      cfg.providers.greenpt = {
+      providers.greenpt = {
         ...prev,
         baseUrl: base,
         api: "openai-completions",
         apiKey: `!cat ${tilde(KEY_FILE())}`,
         models: models.map((id) => byId[id] || { id }),
       };
-      writeJson(file, cfg);
-      const sfile = path.join(this.dir(), "settings.json");
-      const { json: s } = readJson(sfile, {});
-      state.piDefault ||= { provider: s.defaultProvider ?? null, model: s.defaultModel ?? null };
-      Object.assign(s, { defaultProvider: "greenpt", defaultModel: model });
-      writeJson(sfile, s);
-      return { file }; // pi re-reads models.json on every /model: no restart
+      const d = f.s.json;
+      if (!(d.defaultProvider === "greenpt" && models.includes(d.defaultModel))) Object.assign(d, { defaultProvider: "greenpt", defaultModel: model });
+      return this.write(f);
     },
     remove({ state }) {
-      const file = path.join(this.dir(), "models.json");
-      if (!("piProvider" in state) && !state.piDefault) return { file, unchanged: true };
-      const { json: cfg } = readJson(file, {});
-      if (cfg.providers && "piProvider" in state) {
-        state.piProvider === null ? delete cfg.providers.greenpt : (cfg.providers.greenpt = state.piProvider);
-        delete state.piProvider;
+      if (!this.active(state)) return { file: path.join(this.dir(), "models.json"), unchanged: true };
+      const f = this.read();
+      put((f.m.json.providers ||= {}), "greenpt", state.piProvider);
+      if (f.s.json.defaultProvider === "greenpt") {
+        put(f.s.json, "defaultProvider", state.piDefault?.provider);
+        put(f.s.json, "defaultModel", state.piDefault?.model);
       }
-      writeJson(file, cfg);
-      const sfile = path.join(this.dir(), "settings.json");
-      if (state.piDefault && fs.existsSync(sfile)) {
-        const { json: s } = readJson(sfile, {});
-        for (const [k, v] of [["defaultProvider", state.piDefault.provider], ["defaultModel", state.piDefault.model]])
-          v === null ? delete s[k] : (s[k] = v);
-        writeJson(sfile, s);
-        delete state.piDefault;
-      }
-      return { file };
+      delete state.piProvider;
+      delete state.piDefault;
+      return this.write(f);
     },
   },
 
@@ -159,6 +182,9 @@ const APPS = {
   terminal: {
     rc: () => path.join(process.env.ZDOTDIR || home(), ".zshrc"),
     env: () => path.join(xdg(), "honey", "greenpt.env"),
+    active() {
+      return fs.existsSync(this.env());
+    },
     setup({ base, model }) {
       fs.mkdirSync(path.dirname(this.env()), { recursive: true, mode: 0o700 });
       fs.writeFileSync(
@@ -176,6 +202,7 @@ const APPS = {
     },
     remove() {
       const rc = this.rc();
+      const unchanged = !this.active() && !(fs.existsSync(rc) && fs.readFileSync(rc, "utf8").includes(MARK[0]));
       if (fs.existsSync(rc)) {
         const src = fs.readFileSync(rc, "utf8");
         const a = src.indexOf(MARK[0]);
@@ -183,7 +210,7 @@ const APPS = {
         if (a >= 0 && b > a) fs.writeFileSync(rc, src.slice(0, a).replace(/\n$/, "") + src.slice(b + MARK[1].length + 1));
       }
       fs.rmSync(this.env(), { force: true });
-      return { file: rc };
+      return { file: rc, ...(unchanged && { unchanged }) };
     },
   },
 };
