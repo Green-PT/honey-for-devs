@@ -98,11 +98,8 @@ test('lumo-command: /honey sets the mode and prints the result', () => {
   assert.equal(run('lumo-state.js', ['get'], { env: { LUMO_HOME: env.LUMO_HOME, LUMO_ROOT: other.root } }), 'ultra');
 });
 
-test('installer has a Lumo Code agent and no duplicate ids', () => {
-  const { CLI_AGENTS, RULE_AGENTS } = require('../bin/install');
-  const lumo = CLI_AGENTS.find((a) => a.id === 'lumo');
-  assert.ok(lumo, 'lumo missing from CLI_AGENTS');
-  assert.ok(!RULE_AGENTS.some((a) => a.id === 'lumo'));
-  const ids = [...CLI_AGENTS, ...RULE_AGENTS].map((a) => a.id);
-  assert.equal(new Set(ids).size, ids.length);
+test('standalone Lumo installer exists and adds the fork plugin', () => {
+  const src = fs.readFileSync(path.join(ROOT, 'bin', 'install-lumo.js'), 'utf8');
+  assert.match(src, /lumo plugin add github:veroes21\/honey/);
+  assert.match(src, /lumo-state\.js/);
 });
