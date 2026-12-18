@@ -15,10 +15,10 @@ Then run `/honey` once to turn it on (`/honey lite|full|ultra` sets intensity,
 The state persists in `~/.lumo` (or `$LUMO_HOME`). A `🍯 honey:<mode>` badge
 shows in the status line while it is active.
 
-Or use the one-line installer from this fork:
+Or from a clone of this fork:
 
 ```sh
-node bin/install.js --only lumo
+node bin/install-lumo.js [lite|full|ultra]
 ```
 
 For always-on Honey in one project without the plugin, copy `AGENTS.md` into
