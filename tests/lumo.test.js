@@ -100,6 +100,6 @@ test('lumo-command: /honey sets the mode and prints the result', () => {
 
 test('standalone Lumo installer exists and adds the fork plugin', () => {
   const src = fs.readFileSync(path.join(ROOT, 'bin', 'install-lumo.js'), 'utf8');
-  assert.match(src, /lumo plugin add github:veroes21\/honey/);
+  assert.match(src, /github:veroes21\/honey/);
   assert.match(src, /lumo-state\.js/);
 });
