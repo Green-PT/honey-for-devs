@@ -1,0 +1,26 @@
+{
+  "name": "honey",
+  "version": "1.4.0",
+  "description": "Honey (I Shrunk the AI) for Lumo Code — write less code and say less about it: YAGNI/stdlib-first, terse prose, denser agent-to-agent handoffs. Auto-intensity lite/full/ultra; safety-critical paths stay exact.",
+  "skills": ".lumo/skills",
+  "hooks": [
+    {
+      "event": "session_start",
+      "command": "node \"${PLUGIN_DIR}/hooks/lumo-session.js\""
+    }
+  ],
+  "ui": {
+    "status": {
+      "command": "node \"${PLUGIN_DIR}/hooks/lumo-status.js\"",
+      "every": 30
+    },
+    "commands": [
+      {
+        "name": "honey",
+        "args": "[lite|full|ultra|off]",
+        "description": "Turn Honey on or set its intensity (lite, full, ultra, off)",
+        "command": "node \"${PLUGIN_DIR}/hooks/lumo-command.js\" \"$LUMO_ARGS\""
+      }
+    ]
+  }
+}
