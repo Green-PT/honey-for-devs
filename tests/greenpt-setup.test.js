@@ -48,7 +48,8 @@ test('pi: provider + default model, restored on remove', () => {
   const state = {};
   APPS.pi.setup(ctx(state));
   const p = read(path.join(dir, 'models.json')).providers.greenpt;
-  assert.equal(p.apiKey, '!cat ~/.config/honey/greenpt.key');
+  if (process.platform === 'win32') assert.match(p.apiKey, /^!node -e ".*readFileSync\('[^']*\/\.config\/honey\/greenpt\.key'/);
+  else assert.equal(p.apiKey, '!cat ~/.config/honey/greenpt.key');
   assert.deepEqual(p.models.map((m) => m.id), ['glm-5.3-flash', 'deepseek-x']);
   assert.equal(read(path.join(dir, 'settings.json')).defaultProvider, 'greenpt');
   APPS.pi.remove({ state });
@@ -56,7 +57,7 @@ test('pi: provider + default model, restored on remove', () => {
   assert.deepEqual(read(path.join(dir, 'settings.json')), { theme: 'light' });
 });
 
-test('terminal: one marked block in .zshrc, removed cleanly', () => {
+test('terminal: one marked block in .zshrc, removed cleanly', { skip: process.platform === 'win32' && 'Windows uses environment variables' }, () => {
   const rc = path.join(home, '.zshrc');
   write(rc, 'export A=1\n');
   APPS.terminal.setup(ctx({}));
@@ -65,6 +66,28 @@ test('terminal: one marked block in .zshrc, removed cleanly', () => {
   assert.doesNotMatch(fs.readFileSync(path.join(home, '.config/honey/greenpt.env'), 'utf8'), /sk-/);
   APPS.terminal.remove();
   assert.equal(fs.readFileSync(rc, 'utf8'), 'export A=1\n');
+});
+
+test('terminal on Windows: user environment variables, theirs put back on remove', { skip: process.platform !== 'win32' }, (t) => {
+  // An in-memory stand-in for HKCU\Environment: the test never touches the real one.
+  const store = { OPENAI_API_KEY: 'sk-own', OPENAI_MODEL: null, OPENAI_BASE_URL: null };
+  const real = APPS.terminal.userEnv;
+  APPS.terminal.userEnv = {
+    get: (names) => Object.fromEntries(names.map((n) => [n, store[n]])),
+    set: (values) => { for (const [n, v] of Object.entries(values)) store[n] = v && v.file ? fs.readFileSync(v.file, 'utf8').trim() : v; },
+  };
+  t.after(() => (APPS.terminal.userEnv = real));
+  require('../bin/greenpt-setup').writeKeyFile('k-green');
+  const state = {};
+  APPS.terminal.setup(ctx(state));
+  APPS.terminal.setup(ctx(state)); // a second setup keeps what was theirs
+  assert.deepEqual(store, { OPENAI_API_KEY: 'k-green', OPENAI_MODEL: 'glm-5.3-flash', OPENAI_BASE_URL: 'https://api.greenpt.ai/v1' });
+  assert.ok(APPS.terminal.active());
+  assert.doesNotMatch(fs.readFileSync(APPS.terminal.env(), 'utf8'), /k-green/);
+  APPS.terminal.remove({ state });
+  assert.deepEqual(store, { OPENAI_API_KEY: 'sk-own', OPENAI_MODEL: null, OPENAI_BASE_URL: null });
+  assert.ok(!APPS.terminal.active());
+  assert.deepEqual(APPS.terminal.remove({ state }).unchanged, true);
 });
 
 test('opencode: commented files keep strings and get a fresh backup each rewrite', () => {

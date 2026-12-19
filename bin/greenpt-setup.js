@@ -4,13 +4,17 @@
 // (mode 600), so `honey login` with a new key updates them all. A config file is
 // backed up once (<file>.honey-backup) before Honey first changes it.
 
+const cp = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
+const WIN = process.platform === "win32";
 const home = () => process.env.HOME || os.homedir();
 const xdg = () => process.env.XDG_CONFIG_HOME || path.join(home(), ".config");
-const tilde = (p) => (p.startsWith(home()) ? "~" + p.slice(home().length) : p);
+// Forward slashes: apps read these on Windows too, and `~\` is not expanded there.
+const fwd = (p) => p.replace(/\\/g, "/");
+const tilde = (p) => fwd(p.startsWith(home()) ? "~" + p.slice(home().length) : p);
 const KEY_FILE = () => path.join(xdg(), "honey", "greenpt.key");
 const MARK = ["# >>> honey greenpt >>>", "# <<< honey greenpt <<<"];
 
@@ -175,7 +179,10 @@ const APPS = {
         ...prev,
         baseUrl: base,
         api: "openai-completions",
-        apiKey: `!cat ${tilde(KEY_FILE())}`,
+        // Pi runs this in the system shell: no `cat` in cmd.exe, so node reads the file there.
+        apiKey: WIN
+          ? `!node -e "process.stdout.write(require('fs').readFileSync('${fwd(KEY_FILE())}','utf8').trim())"`
+          : `!cat ${tilde(KEY_FILE())}`,
         compat: { supportsDeveloperRole: false, supportsReasoningEffort: true, ...prev.compat },
         models: models.map((id) => ({ id, reasoning: true, thinkingLevelMap: piLevels(id), ...byId[id] })),
       };
@@ -197,14 +204,42 @@ const APPS = {
     },
   },
 
-  // New zsh shells export OPENAI_BASE_URL / OPENAI_API_KEY for GreenPT.
+  // New zsh shells export OPENAI_BASE_URL / OPENAI_API_KEY for GreenPT. On Windows,
+  // where PowerShell's default policy won't run a profile script, they are user
+  // environment variables, which every new terminal gets.
   terminal: {
     rc: () => path.join(process.env.ZDOTDIR || home(), ".zshrc"),
     env: () => path.join(xdg(), "honey", "greenpt.env"),
+    vars: ["OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_MODEL"],
+    // HKCU\Environment through PowerShell, which also tells open apps it changed. The
+    // key is read from the key file inside PowerShell, so it is never an argument.
+    userEnv: {
+      ps(script) {
+        const r = cp.spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], { encoding: "utf8", windowsHide: true });
+        if (r.status !== 0) throw new Error(`could not change your environment variables: ${(r.stderr || r.error?.message || "").trim()}`);
+        return r.stdout;
+      },
+      get(names) {
+        const q = names.map((n) => `'${n}'=[Environment]::GetEnvironmentVariable('${n}','User')`).join(";");
+        return JSON.parse(this.ps(`@{${q}} | ConvertTo-Json -Compress`));
+      },
+      // value: a string, null to delete, or { file } for the trimmed contents of a file.
+      set(values) {
+        const v = (x) => (x === null ? "$null" : x.file ? `(Get-Content -Raw -LiteralPath '${x.file.replace(/'/g, "''")}').Trim()` : `'${x.replace(/'/g, "''")}'`);
+        this.ps(Object.entries(values).map(([n, x]) => `[Environment]::SetEnvironmentVariable('${n}',${v(x)},'User')`).join(";"));
+      },
+    },
     active() {
       return fs.existsSync(this.env());
     },
-    setup({ base, model }) {
+    setup({ base, model, state }) {
+      if (WIN) {
+        if (!state.terminal) state.terminal = this.userEnv.get(this.vars); // theirs, put back on remove
+        this.userEnv.set({ OPENAI_BASE_URL: base, OPENAI_API_KEY: { file: KEY_FILE() }, OPENAI_MODEL: model });
+        fs.mkdirSync(path.dirname(this.env()), { recursive: true, mode: 0o700 });
+        fs.writeFileSync(this.env(), `# Written by honey setup terminal: user environment variables ${this.vars.join(", ")}.\n# Remove with: honey setup terminal --remove\n`);
+        return { file: "your user environment variables", note: "open a new terminal window to pick them up" };
+      }
       fs.mkdirSync(path.dirname(this.env()), { recursive: true, mode: 0o700 });
       fs.writeFileSync(
         this.env(),
@@ -219,7 +254,17 @@ const APPS = {
       }
       return { file: rc, note: "open a new terminal tab to pick it up" };
     },
-    remove() {
+    remove({ state } = {}) {
+      if (WIN) {
+        const unchanged = !this.active();
+        if (!unchanged) {
+          const own = state?.terminal || {};
+          this.userEnv.set(Object.fromEntries(this.vars.map((n) => [n, own[n] ?? null])));
+        }
+        if (state) delete state.terminal;
+        fs.rmSync(this.env(), { force: true });
+        return { file: "your user environment variables", ...(unchanged && { unchanged }) };
+      }
       const rc = this.rc();
       const unchanged = !this.active() && !(fs.existsSync(rc) && fs.readFileSync(rc, "utf8").includes(MARK[0]));
       if (fs.existsSync(rc)) {

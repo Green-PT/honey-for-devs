@@ -29,7 +29,7 @@ async function setup(t) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const h = fs.mkdtempSync(path.join(os.tmpdir(), 'honey-keys-'));
   t.after(() => { server.closeAllConnections(); server.close(); fs.rmSync(h, { recursive: true, force: true }); });
-  const env = { ...process.env, HOME: h, XDG_CONFIG_HOME: path.join(h, '.config'), GREENPT_API_KEY: '', GREENPT_BASE_URL: `http://127.0.0.1:${server.address().port}/v1` };
+  const env = { ...process.env, HOME: h, LOCALAPPDATA: h, XDG_CONFIG_HOME: path.join(h, '.config'), GREENPT_API_KEY: '', GREENPT_BASE_URL: `http://127.0.0.1:${server.address().port}/v1` };
   const honey = (args, stdin = '') => new Promise((done) => {
     const p = execFile(process.execPath, [BIN, ...args], { env }, (err, out, e) => done({ code: err ? err.code : 0, out: out + e }));
     p.stdin.end(stdin);
@@ -86,7 +86,7 @@ test('a running session follows the switch, on a model the new key has', async (
   const p = spawn(process.execPath, [BIN, 'session', 'claude'], { env });
   t.after(() => p.kill('SIGKILL'));
   await new Promise((r) => p.stdout.once('data', r));
-  const dir = path.join(h, 'Library/Application Support/Claude-3p/configLibrary');
+  const dir = path.join(h, process.platform === 'win32' ? 'Claude-3p' : 'Library/Application Support/Claude-3p', 'configLibrary');
   const entry = JSON.parse(fs.readFileSync(path.join(dir, JSON.parse(fs.readFileSync(path.join(dir, '_meta.json'), 'utf8')).appliedId + '.json'), 'utf8'));
   const slot = Object.fromEntries(entry.inferenceModels.map((m) => [m.labelOverride, m.name]));
   const ask = async (name) => {
