@@ -34,18 +34,22 @@ function longExtra(model, { input = 0, cache_write = 0, cache_read = 0, output =
   return dollars(model, { input, cache_write, cache_read }) * (long.in - 1) + dollars(model, { output }) * (long.out - 1);
 }
 
-function dollars(model, { input = 0, cache_write = 0, cache_read = 0, output = 0 }) {
+// cache_write_1h: tokens written to Anthropic's one-hour cache, billed at 2x input where
+// a five-minute write is 1.25x. Claude Code writes nearly all of its cache that way.
+function dollars(model, { input = 0, cache_write = 0, cache_write_1h = 0, cache_read = 0, output = 0 }) {
   const r = rateFor(model);
   const cw = r.cache_write ?? pricing._default.cache_write;
   const cr = r.cache_read ?? pricing._default.cache_read;
   const fx = r.eur ? pricing._eur_usd : 1; // GreenPT lists euros
-  return ((input * r.in + cache_write * r.in * cw + cache_read * r.in * cr + output * r.out) * fx) / 1e6;
+  return ((input * r.in + cache_write * r.in * cw + cache_write_1h * r.in * 2 + cache_read * r.in * cr + output * r.out) * fx) / 1e6;
 }
 
-// One request's cost, long-prompt rate included.
+// One request's cost, with its long-prompt rate and its one-hour cache writes.
+// rec.cacheWrite is all cache writes, rec.cacheWrite1h the one-hour part of it.
 function priced(rec) {
-  const t = { input: rec.input, cache_write: rec.cacheWrite, cache_read: rec.cacheRead, output: rec.output };
-  return dollars(rec.model, t) + longExtra(rec.model, t);
+  const hour = rec.cacheWrite1h || 0;
+  const t = { input: rec.input, cache_write: rec.cacheWrite - hour, cache_write_1h: hour, cache_read: rec.cacheRead, output: rec.output };
+  return dollars(rec.model, t) + longExtra(rec.model, { ...t, cache_write: rec.cacheWrite, cache_write_1h: 0 });
 }
 
 function walk(dir, out = []) {
@@ -86,6 +90,7 @@ function parseAssistant(line, seen) {
     output: u.output_tokens || 0,
     cacheRead: u.cache_read_input_tokens || 0,
     cacheWrite: u.cache_creation_input_tokens || 0,
+    cacheWrite1h: (u.cache_creation && u.cache_creation.ephemeral_1h_input_tokens) || 0,
   };
 }
 
@@ -471,13 +476,14 @@ function main() {
     else console.log(renderSavings(sv, trackedSince));
     return;
   }
+  // concat, not push(...): a long history is more records than a call takes arguments.
   let records = [];
   if (want("claude"))
-    records.push(...scanClaude(process.env.CLAUDE_CONFIG_DIR || path.join(home, ".claude")));
+    records = records.concat(scanClaude(process.env.CLAUDE_CONFIG_DIR || path.join(home, ".claude")));
   if (want("codex"))
-    records.push(...scanCodex(process.env.CODEX_HOME || path.join(home, ".codex")));
+    records = records.concat(scanCodex(process.env.CODEX_HOME || path.join(home, ".codex")));
   if (want("opencode"))
-    records.push(...scanOpencode(path.join(
+    records = records.concat(scanOpencode(path.join(
       process.env.XDG_DATA_HOME || path.join(home, ".local", "share"),
       "opencode", "opencode.db"
     )));
@@ -490,5 +496,5 @@ function main() {
   else console.log(render(rows, totals, keys));
 }
 
-module.exports = { scanClaude, scanCodex, scanOpencode, aggregate, dollars, longExtra, compression, day, render };
+module.exports = { scanClaude, scanCodex, scanOpencode, aggregate, dollars, priced, longExtra, compression, day, render };
 if (require.main === module) main();

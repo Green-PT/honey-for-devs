@@ -113,7 +113,8 @@ Details that keep the numbers honest:
   (the ratio over 141k real outputs), priced once at the session model's input rate. The
   cache re-reads it avoids on later turns are left out, and so is the cost of the extra
   request a read-back takes, so treat it as an estimate of tokens, not a bill.
-- **Long prompts, euros** — a Haiku 5.5 request over 100K tokens and a GPT-6 request over
-  272K are billed at their higher rate, per request. GreenPT models are listed in euros
+- **Long prompts, one-hour cache, euros** — a Haiku 5.5 request over 100K tokens and a
+  GPT-6 request over 272K are billed at their higher rate, per request. Claude Code's
+  cache writes are kept for an hour and priced at 2x input, not 1.25x. GreenPT models are listed in euros
   and converted at the rate in `bench/pricing.json`; a coding plan pays a flat fee, so
   their $ is the pay-as-you-go equivalent.

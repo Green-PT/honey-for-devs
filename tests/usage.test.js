@@ -11,7 +11,7 @@ const { spawnSync, execFileSync } = require("child_process");
 
 const BIN = path.join(__dirname, "..", "bin", "usage.js");
 const FX = path.join(__dirname, "fixtures", "usage");
-const { dollars, longExtra, day } = require(BIN);
+const { dollars, priced, longExtra, day } = require(BIN);
 
 let HAS_SQLITE = true;
 try {
@@ -259,6 +259,9 @@ test("unit: dollars() rates and cache multipliers mirror bench/pricing.json", ()
   close(dollars("claude-haiku-5-5", big) + longExtra("claude-haiku-5-5", big), 5 * dollars("claude-haiku-5-5", big));
   assert.equal(longExtra("claude-haiku-5-5", { input: 99000, output: 1000 }), 0);
   assert.equal(longExtra("claude-opus-5-5", big), 0);
+  // Claude Code keeps its cache for an hour: those writes are 2x input, not 1.25x.
+  close(priced({ model: "claude-opus-5-5", input: 0, output: 0, cacheRead: 0, cacheWrite: 1e6, cacheWrite1h: 1e6 }), 4.0 * 2);
+  close(priced({ model: "claude-opus-5-5", input: 0, output: 0, cacheRead: 0, cacheWrite: 1e6 }), 4.0 * 1.25);
   close(dollars("gpt-5.5", { cache_read: 1e6 }), 5.0 * 0.1);
   close(dollars("some-unknown-model", { input: 1e6, output: 1e6 }), 3.0 + 15.0); // _default
 });
