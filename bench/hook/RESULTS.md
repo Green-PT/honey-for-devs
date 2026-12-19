@@ -148,6 +148,49 @@ one in 7 of 440. Before the lowest and highest rows were always shown, 4 models 
 Kimi K3.1 Pro, GLM-5.3 `-honey`) answered "which request was slowest?" from the sample
 and got it wrong; after, none did.
 
+## Against a compressing proxy
+
+Caveman 5.1.0 shortens tool results in a local proxy between the agent and the provider,
+and picks the lines to keep with the user's question. Its release binaries were run
+as-is, default settings, cache warming off. Reproduce: `bench/hook/vs-proxy.mjs` (offline)
+and `bench/hook/api.mjs` with the `proxy` arm (live).
+
+**Offline, real outputs** (every tenth recorded Bash output, 14,205 outputs, 6.77M tokens,
+each sent with the user's latest message; nothing left the machine):
+
+| | Tokens removed | Outputs changed | Outputs with lines dropped |
+|---|---:|---:|---:|
+| Honey hook | 1.4% | 3.8% | 0.1% |
+| Caveman proxy | 15.6% | 14.6% | 15.8% |
+
+By output size the proxy removes 2% under 500 tokens, 12% from 500 to 2,000 and 28% from
+2,000 to 8,000; the hook 1%, 2% and 1%. One output got no answer from the proxy within
+20 seconds, and an earlier run stalled on one for over two minutes.
+
+**Live, same 8 outputs and 32 questions**, Claude and OpenAI models, 3 repeats, cost
+against raw at list prices:
+
+| | Right (of 760) | First question | Skimmed | All questions | Look-ups |
+|---|---:|---:|---:|---:|---:|
+| Raw | 755 | | | | 8 |
+| Honey hook | 758 | −14% | −9% | +16% | 220 |
+| Caveman proxy | 752 | −8% | +13% | +38% | 291 |
+
+The first question is the one the proxy trimmed for, its best case. After that it costs
+more than not compressing: it fetches dropped content more often (36 times the whole
+original), adds its own tool and notes to every request, and upgrades part of the prompt
+cache to a one-hour entry that a short conversation never earns back (priced as a
+five-minute entry it would be −11%, +11%, +36%). Per kind of output, all questions:
+JSON +29% hook, +49% proxy; repeated lines +8%, +38%; grep-style −4%, +18%.
+
+What this does and does not show. The proxy removes eleven times as many tokens from
+real output, and removing tokens is not the same as saving money: here every follow-up
+question about an output it trimmed for another question costs a look-up. Its own
+benchmark (one task per session, 43% cheaper, no look-ups on coding tasks) measures the
+other end. How often a real session asks again about earlier output decides between the
+two, and neither benchmark knows that; Honey's ledger of read-backs measures it per user.
+The proxy also reaches every tool and Codex's code mode, which a hook cannot.
+
 ## Limits
 
 - GreenPT models ran once, on 5 to 7 of the 8 outputs each; their rate limit ended the
@@ -156,6 +199,8 @@ and got it wrong; after, none did.
   row. Real work needs one far less often, how often is not known.
 - Codex ignores the hook for models it runs in "code mode" (OpenAI's current ones), so
   the OpenAI figures apply to OpenCode and the API, not to Codex.
+- The proxy comparison covers Claude and OpenAI models only, and its conversations are
+  short: a long session would earn back more of the one-hour cache entry.
 - Two traps found while measuring, both fixed before the runs reported here: a session-id
   line starting with "Run" sent GPT-6.2 Sol looking for a command of that name, and
   without a few thousand tokens of standing context a shortened output fell below the

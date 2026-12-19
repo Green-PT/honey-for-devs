@@ -4,13 +4,16 @@
 // It can page through or search any file an output names. No model-written code runs.
 // Thinking and effort are each API's defaults; prompt caching is on, as in the agents.
 //   node bench/hook/api.mjs <models,comma> <repeats> [max dollars] [arms] [log file] [outputs]
-// arms: raw,hook (default), plus `old` for the note wording before 2026-12-19.
+// arms: raw,hook (default), plus `old` for the note wording before 2026-12-19, and `proxy`:
+// the raw output sent through a local compressing proxy (PROXY_URL), which shortens tool
+// results itself. Its recovery tool is PROXY_RETRIEVE, a command taking <handle> [query].
 // Needs ANTHROPIC_API_KEY / OPENAI_API_KEY / GREENPT_API_KEY for the models named.
 // `node bench/hook/api.mjs` alone prints the summary of what the log holds.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { execFileSync } from "node:child_process";
 import { set, right } from "./fixtures.mjs";
 const { shrink } = createRequire(import.meta.url)("../../hooks/shrink.js");
 
@@ -30,6 +33,9 @@ const TOOLS = [
 // Honey's own rules come first, as in a real session. Without a few thousand tokens of
 // standing context a shortened output drops the prompt below the providers' minimum for
 // prompt caching, and the comparison measures that instead (it made GPT-6.2 look 170% dearer).
+// A proxy-side compressor gives the model its own tool to get dropped content back
+// (Caveman 5.1.0: caveman_retrieve, with recovery_handle and an optional query).
+const toolsFor = (arm) => (arm === "proxy" ? [TOOLS[0]] : TOOLS);
 const SYSTEM = fs.readFileSync(new URL("../../AGENTS.md", import.meta.url), "utf8") +
   "\n\nYou are a coding agent. Answer each question with ONLY the exact value asked for: no explanation, no units. Use the tools when you need them.";
 
@@ -47,8 +53,17 @@ function useTool(arm, name, a, only) {
   if (name === "run_command") {
     // Said plainly, or a model that wants `… | grep -c x` keeps trying variations.
     if (a.name !== only) return `unknown command. Only "${only}" exists here, and it takes no arguments or pipes.`;
-    const view = arm !== "raw" && shrink(set[a.name][0], a.name, dir);
+    const view = (arm === "hook" || arm === "old") && shrink(set[a.name][0], a.name, dir);
     return !view ? set[a.name][0] : arm === "old" ? oldWording(view) : view;
+  }
+  if (name === "caveman_retrieve") {
+    const handle = String(a.handle || a.recovery_handle || "").match(/ccr_[0-9a-f]+/)?.[0];
+    if (!handle) return "unknown handle";
+    try {
+      return execFileSync(process.env.PROXY_RETRIEVE, ["retrieve", handle, ...(a.query ? [String(a.query)] : [])], { encoding: "utf8", maxBuffer: 1 << 26 });
+    } catch (e) {
+      return "retrieve failed: " + scrub(e.stderr || e.message);
+    }
   }
   const file = path.resolve(String(a.path)); // only files the compressor saved
   if (!file.startsWith(dir + path.sep) || !fs.existsSync(file)) return "no such file";
@@ -77,7 +92,8 @@ async function post(url, headers, body) {
 
 // Each returns { user, results, next }; next() → { text, calls: [{id,name,args}], usage }.
 // A refusal or a cut-off reply throws: a failed cell, never a wrong answer or a cheap one.
-function claude(model, session) {
+const via = (arm, direct) => (arm === "proxy" ? process.env.PROXY_URL : direct);
+function claude(model, session, arm) {
   const messages = [];
   // The rules are cached on their own, so every conversation reads them like a running session does.
   const system = [{ type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } }, { type: "text", text: session }];
@@ -85,24 +101,25 @@ function claude(model, session) {
     user: (text) => messages.push({ role: "user", content: text }),
     results: (rs) => messages.push({ role: "user", content: rs.map((r) => ({ type: "tool_result", tool_use_id: r.id, content: r.output })) }),
     async next() {
-      const d = await post("https://api.anthropic.com/v1/messages", { "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
-        { model, max_tokens: 16000, system, messages, cache_control: { type: "ephemeral" }, tools: TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.schema })) });
+      const d = await post(via(arm, "https://api.anthropic.com") + "/v1/messages", { "x-api-key": process.env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
+        { model, max_tokens: 16000, system, messages, cache_control: { type: "ephemeral" }, tools: toolsFor(arm).map((t) => ({ name: t.name, description: t.description, input_schema: t.schema })) });
       if (d.stop_reason === "refusal" || d.stop_reason === "max_tokens") throw new Error("stopped: " + d.stop_reason);
       messages.push({ role: "assistant", content: d.content }); // thinking blocks go back unchanged
       const u = d.usage;
       return { text: d.content.filter((b) => b.type === "text").map((b) => b.text).join(""), calls: d.content.filter((b) => b.type === "tool_use").map((b) => ({ id: b.id, name: b.name, args: b.input })),
-        usage: { fresh: u.input_tokens, read: u.cache_read_input_tokens || 0, write: u.cache_creation_input_tokens || 0, out: u.output_tokens } };
+        // A 1-hour cache write is billed at 2x input, a 5-minute one at 1.25x.
+        usage: { fresh: u.input_tokens, read: u.cache_read_input_tokens || 0, write: (u.cache_creation_input_tokens || 0) - (u.cache_creation?.ephemeral_1h_input_tokens || 0), write1h: u.cache_creation?.ephemeral_1h_input_tokens || 0, out: u.output_tokens } };
     },
   };
 }
-function openai(model, session) {
+function openai(model, session, arm) {
   const input = [], system = `${SYSTEM}\n${session}`;
   return {
     user: (text) => input.push({ role: "user", content: text }),
     results: (rs) => input.push(...rs.map((r) => ({ type: "function_call_output", call_id: r.id, output: r.output }))),
     async next() {
-      const d = await post("https://api.openai.com/v1/responses", { authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
-        { model, instructions: system, input, store: false, prompt_cache_key: "honey-bench", include: ["reasoning.encrypted_content"], max_output_tokens: 16000, tools: TOOLS.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.schema, strict: false })) });
+      const d = await post(via(arm, "https://api.openai.com") + "/v1/responses", { authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
+        { model, instructions: system, input, store: false, prompt_cache_key: "honey-bench", include: ["reasoning.encrypted_content"], max_output_tokens: 16000, tools: toolsFor(arm).map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.schema, strict: false })) });
       if (d.status !== "completed") throw new Error("stopped: " + (d.incomplete_details?.reason || d.status));
       input.push(...d.output);
       const read = d.usage.input_tokens_details?.cached_tokens || 0;
@@ -133,16 +150,16 @@ const provider = (model) => (model.startsWith("claude") ? claude : /^(gpt-\d|o\d
 
 const price = (model) => rates.find((p) => model.includes(p.match));
 function dollars(model, u, p = price(model) || _default) {
-  return ((u.fresh * p.in + u.read * p.in * (p.cache_read ?? _default.cache_read) + u.write * p.in * (p.cache_write ?? _default.cache_write) + u.out * p.out) * (p.eur ? _eur_usd : 1)) / 1e6;
+  return ((u.fresh * p.in + u.read * p.in * (p.cache_read ?? _default.cache_read) + u.write * p.in * (p.cache_write ?? _default.cache_write) + (u.write1h || 0) * p.in * 2 + u.out * p.out) * (p.eur ? _eur_usd : 1)) / 1e6;
 }
 
 async function converse(model, arm, name, rep) {
   // A random id keeps one conversation from reading another one's prompt cache. It must
   // not read as an instruction: "Run <id>." sent GPT-6.2 Sol looking for a command by that name.
-  const chat = provider(model)(model, `(session ${crypto.randomUUID()})`);
+  const chat = provider(model)(model, `(session ${crypto.randomUUID()})`, arm);
   const q = [];
   for (const [i, [cls, question, want]] of set[name][1].entries()) {
-    const u = { fresh: 0, read: 0, write: 0, out: 0, wms: 0 };
+    const u = { fresh: 0, read: 0, write: 0, write1h: 0, out: 0, wms: 0 };
     const calls = []; // what it looked up, to see why when a model needs many tries
     let r, steps = 0, lookups = 0, whole = 0, reruns = 0;
     chat.user(i ? question : `Run the command "${name}". Then answer: ${question}`);
@@ -150,9 +167,9 @@ async function converse(model, arm, name, rep) {
       r = await chat.next();
       for (const k in r.usage) u[k] += r.usage[k];
       if (r.calls.length) chat.results(r.calls.map((c) => {
-        if (c.name !== "run_command") lookups++, calls.push(c.name === "grep" ? `grep ${c.args.text}` : `read ${c.args.offset || 1}+${c.args.limit || "all"}`);
+        if (c.name !== "run_command") lookups++, calls.push(c.name === "grep" ? `grep ${c.args.text}` : c.name === "caveman_retrieve" ? `retrieve ${c.args.query || "(all)"}` : `read ${c.args.offset || 1}+${c.args.limit || "all"}`);
         else if (i || steps) reruns++, calls.push(`run ${c.args.name}`); // ran it again instead of reading what it had
-        if (c.name === "read_file" && !c.args.limit) whole++;
+        if ((c.name === "read_file" && !c.args.limit) || (c.name === "caveman_retrieve" && !c.args.query)) whole++;
         return { id: c.id, output: useTool(arm, c.name, c.args, name) };
       }));
       if (r.calls.length && ++steps === 12) throw new Error("no answer after 12 rounds of tool calls");
@@ -190,7 +207,7 @@ const sum = (xs, f) => xs.reduce((a, x) => a + f(x), 0);
 const change = (a, b) => (a ? `${b > a ? "+" : "−"}${Math.abs((b / a - 1) * 100).toFixed(0)}%` : "n/a");
 for (const arm of [...new Set(all.map((r) => r.arm))].filter((a) => a !== "raw")) {
   const pair = all.filter((r) => (r.arm === arm || r.arm === "raw") && have.has(cell(r, arm)) && have.has(cell(r, "raw")));
-  console.log(`## ${arm === "old" ? "Old wording" : "Compressed"} against raw\n\n| Model | Cells | Raw right | Compressed right | of which detail | Cost, skimmed | Cost, detail needed | Lookups (whole file) |\n|---|---:|---:|---:|---:|---:|---:|---:|`);
+  console.log(`## ${{ old: "Old wording", proxy: "Proxy" }[arm] || "Compressed"} against raw\n\n| Model | Cells | Raw right | Compressed right | of which detail | Cost, skimmed | Cost, detail needed | Lookups (whole file) |\n|---|---:|---:|---:|---:|---:|---:|---:|`);
   const line = (label, rs) => {
     const side = (a) => rs.filter((r) => r.arm === a).flatMap((r) => r.q.map((x) => ({ ...x, right: x.right || right(x.got, x.want), usd: dollars(r.model, x) })));
     const [a, b] = [side("raw"), side(arm)];
