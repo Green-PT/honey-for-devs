@@ -3,7 +3,7 @@
 Every manifest carries the same version (`tests/versions.test.js` checks it). Releases are
 tagged on `main`.
 
-## Unreleased
+## 1.5.0 — 2026-12-19
 
 ### Added
 - `honey` CLI: `honey login`, `honey models`, `honey launch claude|codex` and `honey serve`
@@ -20,7 +20,6 @@ tagged on `main`.
   reply) instead of the SAEF estimate; water is that energy x GreenPT's on-site WUE
   (0.25 L/kWh, PUE 1.25). `honey launch claude` sums it per session for the badge and
   `honey-eco`; other models keep SAEF.
-
 - Automatic Bash output compression now also runs in OpenCode (plugin) and Codex (hook,
   approve once with `/hooks`; no effect on models Codex runs in code mode).
   `install.js --hooks` (re)wires just that.
@@ -81,7 +80,6 @@ tagged on `main`.
 - `honey login` gives set-up apps the new key's models; `honey logout` undoes their setup
   first. `--remove` keeps a default model picked since, and commented configs are backed up
   on every rewrite.
-
 - Compression benchmark: OpenAI models get the rules as the first message instead of in
   `instructions`. GPT-6.2 Sol and GPT-6.3 Astra never cache that field, so they paid the
   rules in full on every request and looked 25% dearer with compression than they are.
