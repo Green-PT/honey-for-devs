@@ -106,3 +106,14 @@ Details that keep the numbers honest:
   Everything else is footnoted, not estimated. The figures stay modeled
   counterfactuals (`est. modeled from bench/results/… — not measured`), same
   basis as the badge.
+- **Output compression is measured** — the hook that shortens Bash output writes what it
+  removed, and every time the agent reads a saved original back, to
+  `.honey-compress-ledger.jsonl`. `--savings` reports the net as its own line
+  (`measured: output compression kept … input tokens out of context`): characters ÷ 3.7
+  (the ratio over 141k real outputs), priced once at the session model's input rate. The
+  cache re-reads it avoids on later turns are left out, and so is the cost of the extra
+  request a read-back takes, so treat it as an estimate of tokens, not a bill.
+- **Long prompts, euros** — a Haiku 5.5 request over 100K tokens and a GPT-6 request over
+  272K are billed at their higher rate, per request. GreenPT models are listed in euros
+  and converted at the rate in `bench/pricing.json`; a coding plan pays a flat fee, so
+  their $ is the pay-as-you-go equivalent.

@@ -25,11 +25,27 @@ function rateFor(model) {
   return hit || pricing._default;
 }
 
+// What a row's `long` adds on top of dollars() for one request with a long prompt: Haiku
+// 5.5 bills 5x above 100K tokens, the GPT-6 line more above 272K. Per request only:
+// it can't be worked out from summed tokens.
+function longExtra(model, { input = 0, cache_write = 0, cache_read = 0, output = 0 }) {
+  const { long } = rateFor(model);
+  if (!long || input + cache_write + cache_read <= long.over) return 0;
+  return dollars(model, { input, cache_write, cache_read }) * (long.in - 1) + dollars(model, { output }) * (long.out - 1);
+}
+
 function dollars(model, { input = 0, cache_write = 0, cache_read = 0, output = 0 }) {
   const r = rateFor(model);
   const cw = r.cache_write ?? pricing._default.cache_write;
   const cr = r.cache_read ?? pricing._default.cache_read;
-  return (input * r.in + cache_write * r.in * cw + cache_read * r.in * cr + output * r.out) / 1e6;
+  const fx = r.eur ? pricing._eur_usd : 1; // GreenPT lists euros
+  return ((input * r.in + cache_write * r.in * cw + cache_read * r.in * cr + output * r.out) * fx) / 1e6;
+}
+
+// One request's cost, long-prompt rate included.
+function priced(rec) {
+  const t = { input: rec.input, cache_write: rec.cacheWrite, cache_read: rec.cacheRead, output: rec.output };
+  return dollars(rec.model, t) + longExtra(rec.model, t);
 }
 
 function walk(dir, out = []) {
@@ -260,6 +276,46 @@ function aggregateSavings(recs) {
   return { rows, totals, labels: [...labels], skipped };
 }
 
+// Output-compression ledger: hooks/shrink.js appends one line per Bash output it shortened
+// ({before, after}) and per read of a saved original ({lookup}), in characters. Unlike the
+// rows above this is measured. Tokens = chars / 3.7, the ratio over 141k real Bash outputs
+// (bench/hook). Priced once at the session model's input rate: the cache re-reads it also
+// avoids on later turns are left out, so the figure is a floor. Read-backs count against it.
+const CHARS_PER_TOKEN = 3.7;
+function compression(dir, recs, inRange) {
+  const top = new Map(); // transcript -> the model that wrote most of it
+  for (const r of recs) {
+    const t = top.get(r.tx) || top.set(r.tx, {}).get(r.tx);
+    t[r.model] = (t[r.model] || 0) + r.output;
+  }
+  const modelOf = (e) => e.model || Object.entries(top.get(e.session) || {}).sort((a, b) => b[1] - a[1])[0]?.[0] || null;
+  let text = "";
+  try {
+    text = fs.readFileSync(path.join(dir, ".honey-compress-ledger.jsonl"), "utf8");
+  } catch {}
+  const cfg = eco.loadConfig();
+  const sum = { outputs: 0, lookups: 0, savedTokens: 0, savedUsd: 0, savedGco2: 0, unpricedTokens: 0 };
+  for (const line of text.split("\n")) {
+    let e;
+    try {
+      e = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!inRange(e)) continue;
+    const tokens = (e.lookup ? -e.lookup : e.before - e.after) / CHARS_PER_TOKEN;
+    const model = modelOf(e);
+    sum[e.lookup ? "lookups" : "outputs"]++;
+    sum.savedTokens += tokens;
+    if (!model) sum.unpricedTokens += tokens;
+    else {
+      sum.savedUsd += dollars(model, { input: tokens });
+      sum.savedGco2 += Math.sign(tokens) * eco.estimate(model, { input: Math.abs(tokens) }, cfg).gco2;
+    }
+  }
+  return sum;
+}
+
 function renderSavings(sv, trackedSince) {
   const heads = ["MODE", "MODEL", "SESSIONS", "OUTPUT", "SAVED-TOK", "SAVED-USD", "SAVED-CO2"];
   const line = (r) => [
@@ -275,6 +331,12 @@ function renderSavings(sv, trackedSince) {
   if (trackedSince) out.push(`tracked since ${day(trackedSince)} (Honey sessions only)`);
   else out.push("no tracked Honey sessions yet — the ledger starts with the first Honey session after install");
   for (const l of sv.labels) out.push("est. " + l);
+  const c = sv.compression;
+  if (c.outputs || c.lookups)
+    out.push(
+      `measured: output compression kept ${fmtN(Math.round(c.savedTokens))} input tokens out of context ` +
+        `($${c.savedUsd.toFixed(2)}, ${fmtG(c.savedGco2)}) — ${fmtN(c.outputs)} outputs shortened, ${fmtN(c.lookups)} read back`
+    );
   if (sv.skipped.output)
     out.push(
       `${fmtN(sv.skipped.output)} output tokens (${[...sv.skipped.models].join(", ")}) ` +
@@ -307,12 +369,7 @@ function aggregate(records, keys) {
     g.cacheWrite += rec.cacheWrite;
     g.usd += rec.cost != null
       ? rec.cost
-      : dollars(rec.model, {
-          input: rec.input,
-          cache_write: rec.cacheWrite,
-          cache_read: rec.cacheRead,
-          output: rec.output,
-        });
+      : priced(rec);
   }
   const cfg = eco.loadConfig();
   const rows = [...groups.values()];
@@ -409,7 +466,7 @@ function main() {
       fail("honey-usage: --savings does not combine with --client/--daily");
     const dir = process.env.CLAUDE_CONFIG_DIR || path.join(home, ".claude");
     const { recs, trackedSince } = scanSavings(dir);
-    const sv = aggregateSavings(recs.filter(inRange));
+    const sv = { ...aggregateSavings(recs.filter(inRange)), compression: compression(dir, recs, inRange) };
     if (opts.json) console.log(JSON.stringify({ ...sv, skipped: { output: sv.skipped.output, models: [...sv.skipped.models] }, trackedSince }, null, 2));
     else console.log(renderSavings(sv, trackedSince));
     return;
@@ -433,5 +490,5 @@ function main() {
   else console.log(render(rows, totals, keys));
 }
 
-module.exports = { scanClaude, scanCodex, scanOpencode, aggregate, dollars, day, render };
+module.exports = { scanClaude, scanCodex, scanOpencode, aggregate, dollars, longExtra, compression, day, render };
 if (require.main === module) main();
