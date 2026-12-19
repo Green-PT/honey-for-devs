@@ -197,6 +197,9 @@ await Promise.all(Array.from({ length: workers }, async () => {
     } catch (e) { failed++; console.error(job.join(" "), "failed:", scrub(e.message)); }
   }
 }));
+// An output the compressor now leaves alone (its size threshold moved after these runs)
+// stays in the log and out of the comparison.
+const live = Object.keys(set).filter((n) => shrink(set[n][0], "", dir));
 fs.rmSync(dir, { recursive: true, force: true });
 if (models.length) console.log(`${jobs.length ? `stopped at the budget, ${jobs.length} conversations not run; ` : ""}about $${spent.toFixed(2)} spent this time, ${failed} failed\n`);
 
@@ -205,8 +208,10 @@ const all = runs(), cell = (r, arm) => [r.model, arm, r.name, r.rep].join();
 const have = new Set(all.map((r) => cell(r, r.arm)));
 const sum = (xs, f) => xs.reduce((a, x) => a + f(x), 0);
 const change = (a, b) => (a ? `${b > a ? "+" : "−"}${Math.abs((b / a - 1) * 100).toFixed(0)}%` : "n/a");
+const GROUPS = ["Claude", "OpenAI", "GreenPT", "GreenPT -honey"];
+const group = (m) => (m.startsWith("claude") ? GROUPS[0] : /^(gpt-\d|o\d)/.test(m) ? GROUPS[1] : m.includes("-honey") ? GROUPS[3] : GROUPS[2]);
 for (const arm of [...new Set(all.map((r) => r.arm))].filter((a) => a !== "raw")) {
-  const pair = all.filter((r) => (r.arm === arm || r.arm === "raw") && have.has(cell(r, arm)) && have.has(cell(r, "raw")));
+  const pair = all.filter((r) => (arm !== "hook" || live.includes(r.name)) && (r.arm === arm || r.arm === "raw") && have.has(cell(r, arm)) && have.has(cell(r, "raw")));
   console.log(`## ${{ old: "Old wording", proxy: "Proxy" }[arm] || "Compressed"} against raw\n\n| Model | Cells | Raw right | Compressed right | of which detail | Cost, skimmed | Cost, detail needed | Lookups (whole file) |\n|---|---:|---:|---:|---:|---:|---:|---:|`);
   const line = (label, rs) => {
     const side = (a) => rs.filter((r) => r.arm === a).flatMap((r) => r.q.map((x) => ({ ...x, right: x.right || right(x.got, x.want), usd: dollars(r.model, x) })));
@@ -215,9 +220,15 @@ for (const arm of [...new Set(all.map((r) => r.arm))].filter((a) => a !== "raw")
     const cost = (xs, cls) => sum(xs.filter((x) => !cls || x.cls === cls), (x) => x.usd);
     return `| ${label} | ${rs.length / 2} | ${score(a)} | ${score(b)} | ${score(b.filter((x) => x.cls === "D"))} | ${change(cost(a, "V"), cost(b, "V"))} | ${change(cost(a), cost(b))} | ${sum(b, (x) => x.lookups)} (${sum(b, (x) => x.whole)}) |`;
   };
-  for (const m of [...new Set(pair.map((r) => r.model))]) console.log(line(m + (price(m) ? "" : " *"), pair.filter((r) => r.model === m)));
+  for (const m of [...new Set(pair.map((r) => r.model))].sort((x, y) => GROUPS.indexOf(group(x)) - GROUPS.indexOf(group(y)) || x.localeCompare(y))) console.log(line(m + (price(m) ? "" : " *"), pair.filter((r) => r.model === m)));
+  for (const g of GROUPS) if (pair.some((r) => group(r.model) === g)) console.log(line(`**${g}**`, pair.filter((r) => group(r.model) === g)));
   console.log(line("**All**", pair) + "\n\n| Output | Cells | Raw right | Compressed right | of which detail | Cost, skimmed | Cost, detail needed | Lookups (whole file) |\n|---|---:|---:|---:|---:|---:|---:|---:|");
   for (const n of Object.keys(set)) if (pair.some((r) => r.name === n)) console.log(line(n, pair.filter((r) => r.name === n)));
   const wrong = pair.flatMap((r) => r.q.flatMap((x, i) => (x.right || right(x.got, x.want) ? [] : [`${r.model} ${r.arm} ${r.name}${i + 1} (${x.cls}): wanted ${x.want}, got ${JSON.stringify(x.got)}`])));
+  // GreenPT returns the energy each reply took; the other providers do not.
+  const wh = (a, cls, names) => sum(pair.filter((r) => r.arm === a && (!names || names.includes(r.name))).flatMap((r) => r.q), (x) => (!cls || x.cls === cls ? x.wms || 0 : 0));
+  const energy = (cls, names) => change(wh("raw", cls, names), wh(arm, cls, names));
+  if (wh("raw")) console.log(`\nEnergy GreenPT measured: skimmed ${energy("V")}, all questions ${energy()}; by output, all questions: ${Object.keys(set).filter((n) => wh("raw", 0, [n])).map((n) => `${n} ${energy(0, [n])}`).join(", ")}`);
+  if (arm === "hook" && live.length < Object.keys(set).length) console.log(`Left alone by the compressor now, runs not counted above: ${Object.keys(set).filter((n) => !live.includes(n)).join(", ")}`);
   console.log(`\nMisses (${wrong.length}):\n${[...new Set(wrong)].map((w) => `${w}${wrong.filter((x) => x === w).length > 1 ? ` ×${wrong.filter((x) => x === w).length}` : ""}`).join("\n")}\n`);
 }

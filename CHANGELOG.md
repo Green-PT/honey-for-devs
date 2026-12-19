@@ -24,8 +24,8 @@ tagged on `main`.
 - Automatic Bash output compression now also runs in OpenCode (plugin) and Codex (hook,
   approve once with `/hooks`; no effect on models Codex runs in code mode).
   `install.js --hooks` (re)wires just that.
-- `grep`/compiler output names each file once instead of on every line: 1.4% of all Bash
-  tokens on 141k real outputs, where the older transforms saved 0.03% (`bench/hook`).
+- `grep`/compiler output names each file once instead of on every line: 1.3% of all Bash
+  tokens on 142k real outputs, where the older transforms saved 0.03% (`bench/hook`).
 - A sampled output always shows each number column's lowest and highest row (models
   otherwise answered "which was slowest?" from the sample), and its note gives counts per
   category and says to `grep` the saved file, which is written one row per line. Tested
@@ -33,9 +33,21 @@ tagged on `main`.
 - `honey-usage --savings` adds what output compression measurably kept out of context,
   net of read-backs, from a ledger the hook writes.
 - `bench/session/replay.mjs`: where a whole session's tokens, cost and energy go, per
-  kind of content, replayed from the sessions recorded on your machine.
+  kind of content, replayed from the sessions recorded on your machine. It reads the
+  recorded system prompt, tool definitions and thinking, and measures characters per
+  token per agent.
+- `honey doctor [--days 30] [--json]`: what every Claude Code request of yours carries
+  (system prompt, tool definitions, skills list, instruction files, each MCP server and
+  how often it was called), what that cost, how often context was billed again after the
+  cache expired, and which servers were never called.
+- [docs/compression-benchmark.md](docs/compression-benchmark.md): the compression
+  results on real sessions and 26 models in one page, with figures drawn from the result
+  tables by `bench/charts.mjs`.
 
 ### Changed
+- Output compression samples a JSON array from 5,000 characters, not 2,000: on 26 models
+  a 3,800-character array cost 20% more sampled than raw, because models went back to the
+  saved file anyway.
 - CO₂ now uses the token-based method of Llopis-Garcia (2026, *Sustainable Production
   and Consumption* 70, doi:10.1016/j.spc.2026.11.003) with SAEF v3.2.0 factors (CC BY
   4.0), replacing the EcoLogits port. Input and cache tokens count, size classes replace

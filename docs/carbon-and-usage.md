@@ -110,7 +110,7 @@ Details that keep the numbers honest:
   removed, and every time the agent reads a saved original back, to
   `.honey-compress-ledger.jsonl`. `--savings` reports the net as its own line
   (`measured: output compression kept … input tokens out of context`): characters ÷ 3.7
-  (the ratio over 141k real outputs), priced once at the session model's input rate. The
+  (the ratio over 142k real outputs), priced once at the session model's input rate. The
   cache re-reads it avoids on later turns are left out, and so is the cost of the extra
   request a read-back takes, so treat it as an estimate of tokens, not a bill.
 - **Long prompts, one-hour cache, euros** — a Haiku 5.5 request over 100K tokens and a

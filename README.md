@@ -59,6 +59,26 @@ cost figure above is single-call only ([details](bench/README.md#result-on-opus-
 [docs/benchmark.md](docs/benchmark.md) and [`bench/`](bench/). Regenerate any figure
 offline with `node bench/src/report.js --stamp full-opus55b --by-type`.
 
+### What the agent reads
+
+<p align="center">
+  <img src="assets/compression-session.svg" alt="Share of the cost of everything the model reads in a coding session: tool calls the model wrote 19.6%, command output 18.7%, system prompt and tool definitions 14.5%, tool lists, skills and instructions the app adds 10.6%, the model's earlier thinking 9.4%, MCP and app tool results 7.4%, file reads 6.1%, what you typed 0.3%." width="100%">
+</p>
+
+Reading is 87% of a session's cost. Honey shortens command output before it enters
+context, automatically, in Claude Code, Codex and OpenCode. Measured on 1,754 real
+sessions and 26 models from Anthropic, OpenAI and GreenPT:
+
+- **Answers stay right:** 1,646 of 1,668 with compression, 1,603 without.
+- **Cheaper when the agent skims:** −13% overall, cheaper on 24 of 26 models. In a test
+  where a quarter of the questions force it to go back for a dropped row: +6%.
+- **1.3% of command-output tokens removed on real work**, 98% of that without dropping a
+  line. Command output is 19% of what a session reads, so the larger costs are
+  elsewhere: `honey doctor` shows what your own setup carries on every request.
+
+Per-model results, a comparison with a proxy that drops lines, what did not pay, and the
+limits: [docs/compression-benchmark.md](docs/compression-benchmark.md).
+
 ## Install
 
 ### Claude Code (plugin marketplace)
@@ -133,6 +153,7 @@ provider (OpenCode, Cline, …) can skip the proxy: use base URL
 - [Agent handoffs and big inputs](docs/handoffs-and-big-input.md) — ESON, CCR, PX
 - [Carbon badge and usage report](docs/carbon-and-usage.md)
 - [Benchmark results](docs/benchmark.md) · [Methodology](bench/METHODOLOGY.md)
+- [Compression benchmark](docs/compression-benchmark.md) — where a session's tokens go, output compression on 26 models
 - [Contributing](docs/contributing.md) — one source skill, generated rule files
 - [Changelog](CHANGELOG.md)
 

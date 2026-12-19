@@ -64,8 +64,8 @@ disables it.
 | OpenCode | `install.js --only opencode` → `plugins/honey.js` | |
 | Codex | `install.js --only codex` → `~/.codex/hooks.json` | approve it once with `/hooks`. No effect on models Codex runs in "code mode" (OpenAI's current ones): Codex ignores hook replacements there. Works for models that call the shell directly, like GreenPT's through `honey launch codex` |
 
-What it saves ([`bench/hook/RESULTS.md`](../bench/hook/RESULTS.md)): **1.4% of all Bash
-tokens** over 141k real outputs, 14.6% on the 3.7% it touches, nearly all from naming files
+What it saves ([`bench/hook/RESULTS.md`](../bench/hook/RESULTS.md)): **1.3% of all Bash
+tokens** over 142k real outputs, 14.6% on the 3.7% it touches, nearly all from naming files
 once. Most output is code the agent asked to read, and that is left alone. Sampling pays
 when the agent only skims the output and costs more than it saves when the agent has to go
 back for a row, because each look-up is one more request.
