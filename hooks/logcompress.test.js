@@ -45,8 +45,8 @@ const envUltra = { CLAUDE_CONFIG_DIR: cfg, HONEY_CCR_DIR: cache };
 const bashStorm = { tool_name: "Bash", tool_response: storm };
 const out = run(bashStorm, envUltra);
 ok("hook emits updatedToolOutput on storm", out.includes("updatedToolOutput") && out.includes("×26"));
-const handle = JSON.parse(out).hookSpecificOutput.updatedToolOutput.stdout.match(/eson retrieve (\w+)/)[1];
-ok("hook stashed original", fs.readFileSync(path.join(cache, `${handle}.json`), "utf8") === storm);
+const handle = JSON.parse(out).hookSpecificOutput.updatedToolOutput.stdout.match(/Full output: (\S+) /)[1];
+ok("hook stashed original", fs.readFileSync(handle, "utf8") === storm);
 
 // any active mode fires; off → no output (passthrough)
 fs.writeFileSync(path.join(cfg, ".honey-active"), "full");

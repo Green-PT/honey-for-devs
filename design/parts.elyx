@@ -1,0 +1,145 @@
+use "fonts/InterTight.ttf"
+use "fonts/GeistMono-Variable.ttf"
+
+import "tokens.elyx" as T
+
+// What the command printed. The label sits in a header strip, as a window title does.
+export pane = frame {
+  left: 0px,
+  top: 0px,
+  width: 402px,
+  layout: {stack: {direction: .column}},
+  fill: T.colors.well,
+  border: T.colors.line-soft,
+  corner-radius: T.radius.inner,
+  children: [head, body],
+
+  head = frame {
+    width: 100%,
+    height: 30px,
+    layout: {stack: {align-items: .center}},
+    border: {color: T.colors.line-soft, sides: .bottom},
+    padding: [0px, 14px],
+    children: label,
+
+    label = text {
+      fill: T.colors.faint,
+      contents: "BEFORE",
+      font-size: T.size.label,
+      font-family: T.fonts.mono,
+      font-style: T.weights.medium,
+      letter-spacing: T.tracking.label
+    }
+  }
+
+  body = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 8px}},
+    padding: [12px, 14px, 14px],
+    children: code,
+
+    code = text {
+      width: 100%,
+      fill: T.colors.muted,
+      contents: "output",
+      font-size: T.size.code,
+      font-family: T.fonts.mono,
+      line-height: T.leading.code
+    }
+  }
+}
+
+// What the model reads instead; the note is Honey's own line at the end of the output.
+export paneAfter = frame {
+  left: 450px,
+  top: 0px,
+  width: 402px,
+  layout: {stack: {direction: .column}},
+  fill: T.colors.well,
+  border: T.colors.primary-line,
+  corner-radius: T.radius.inner,
+  children: [head, body],
+
+  head = frame {
+    width: 100%,
+    height: 30px,
+    layout: {stack: {align-items: .center}},
+    border: {color: T.colors.primary-soft, sides: .bottom},
+    padding: [0px, 14px],
+    children: label,
+
+    label = text {
+      fill: T.colors.primary,
+      contents: "AFTER",
+      font-size: T.size.label,
+      font-family: T.fonts.mono,
+      font-style: T.weights.medium,
+      letter-spacing: T.tracking.label
+    }
+  }
+
+  body = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 8px}},
+    padding: [12px, 14px, 14px],
+    children: [code, note],
+
+    code = text {
+      width: 100%,
+      fill: T.colors.ink,
+      contents: "output",
+      font-size: T.size.code,
+      font-family: T.fonts.mono,
+      line-height: T.leading.code
+    }
+
+    note = text {
+      width: 100%,
+      fill: T.colors.primary,
+      contents: "[honey: note]",
+      font-size: T.size.code,
+      font-family: T.fonts.mono,
+      line-height: T.leading.code
+    }
+  }
+}
+
+export chip = frame {
+  left: 0px,
+  top: 260px,
+  height: 24px,
+  layout: {stack: {align-items: .center}},
+  fill: T.colors.primary-soft,
+  corner-radius: T.radius.pill,
+  padding: [0px, 10px],
+  children: t,
+
+  t = text {
+    fill: T.colors.primary,
+    contents: "loses nothing",
+    font-size: T.size.small,
+    font-family: T.fonts.ui,
+    font-style: T.weights.medium
+  }
+}
+
+export chipQuiet = frame {
+  left: 140px,
+  top: 260px,
+  height: 24px,
+  layout: {stack: {align-items: .center}},
+  fill: T.colors.line-soft,
+  border: T.colors.line,
+  corner-radius: T.radius.pill,
+  padding: [0px, 10px],
+  children: t,
+
+  t = text {
+    fill: T.colors.body,
+    contents: "−13% tokens",
+    font-size: T.size.small,
+    font-family: T.fonts.ui,
+    font-style: T.weights.medium,
+    font-features: .tabular-figures
+  }
+}

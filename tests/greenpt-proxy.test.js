@@ -202,3 +202,53 @@ test('a last line without a newline still counts; a non-JSON /models is a 502', 
   assert.deepEqual([m.content[0].text, m.stop_reason], ['bye', 'max_tokens']);
   assert.equal((await fetch(url + '/v1/models', { headers: { 'x-api-key': 'local' } })).status, 502);
 });
+
+test('reasoning levels reach GreenPT in its own terms, and a refused level is dropped', async (t) => {
+  const effort = (b) => fromAnthropic({ messages: [], ...b }).reasoning_effort;
+  assert.deepEqual([effort({}), effort({ output_config: { effort: 'low' } }), effort({ output_config: { effort: 'max' } }), effort({ thinking: { type: 'disabled' }, output_config: { effort: 'high' } })], [undefined, 'low', 'max', 'none']);
+  assert.deepEqual(['none', 'medium', 'xhigh', undefined].map((e) => fromResponses({ input: 'x', reasoning: { effort: e } }).chat.reasoning_effort), ['none', 'medium', 'xhigh', undefined]);
+
+  const sent = [];
+  const upstream = http.createServer(async (req, res) => {
+    let raw = '';
+    for await (const c of req) raw += c;
+    const { reasoning_effort } = JSON.parse(raw);
+    sent.push(reasoning_effort);
+    if (['none', 'max'].includes(reasoning_effort)) return res.writeHead(400).end('m1 does not accept reasoning_effort "none"');
+    res.end('data: {"choices":[{"index":0,"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+  });
+  const base = await listen(upstream);
+  const proxy = createProxy({ key: 'k', token: 't', model: 'm1', base });
+  const url = await listen(proxy);
+  t.after(() => (upstream.close(), proxy.close()));
+  const ask = (e) => fetch(url + '/v1/responses', { method: 'POST', headers: { authorization: 'Bearer t' }, body: JSON.stringify({ input: 'x', reasoning: { effort: e } }) }).then((r) => r.status);
+  assert.deepEqual([await ask('low'), await ask('none'), await ask('max')], [200, 200, 200]);
+  assert.deepEqual(sent, ['low', 'none', undefined, 'max', 'high']);
+});
+
+test('a Claude model name stands in for the GreenPT model it was given', async (t) => {
+  const { server, seen } = fakeUpstream();
+  const base = await listen(server);
+  const proxy = createProxy({ key: 'k', token: 't', model: 'm1', models: ['m1', 'm2'], aliases: { 'claude-sonnet-5': 'm2' }, base });
+  const url = await listen(proxy);
+  t.after(() => (server.close(), proxy.close()));
+  for (const [asked, used] of [['claude-sonnet-5', 'm2'], ['claude-haiku-4-5', 'm1'], ['m2', 'm2']]) {
+    await (await fetch(url + '/v1/messages', { method: 'POST', headers: { authorization: 'Bearer t' }, body: JSON.stringify({ model: asked, messages: [{ role: 'user', content: 'x' }] }) })).text();
+    assert.equal(seen.body.model, used);
+  }
+});
+
+test('a request without tools carries no tool_choice, in either dialect', async (t) => {
+  const { server, seen } = fakeUpstream();
+  const base = await listen(server);
+  const proxy = createProxy({ key: 'k', token: 't', model: 'm1', base });
+  const url = await listen(proxy);
+  t.after(() => (server.close(), proxy.close()));
+  const post = async (path, body) => (await (await fetch(url + path, { method: 'POST', headers: { authorization: 'Bearer t' }, body: JSON.stringify(body) })).text(), seen.body);
+  for (const body of [
+    await post('/v1/responses', { input: 'summarise', tools: [], tool_choice: 'auto' }),
+    await post('/v1/messages', { messages: [{ role: 'user', content: 'x' }], tool_choice: { type: 'auto' } }),
+  ]) assert.deepEqual([body.tools, body.tool_choice], [undefined, undefined]);
+  const kept = await post('/v1/responses', { input: 'x', tools: [{ type: 'function', name: 'f', parameters: {} }], tool_choice: 'auto' });
+  assert.deepEqual([kept.tools.length, kept.tool_choice], [1, 'auto']);
+});

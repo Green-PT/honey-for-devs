@@ -1,6 +1,6 @@
 {
   "name": "honey-skill",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Honey (I Shrunk the AI) — write less code and say less about it. A coding skill that cuts agent token cost across every major AI coding tool.",
   "license": "MIT",
   "repository": "github:Green-PT/honey-for-devs",
@@ -23,6 +23,7 @@
     "bench:all": "npm run bench:formats && npm run bench:ccr && npm run bench:ccr:comprehension",
     "build": "node scripts/build-rules.js && node scripts/build-openclaw-skills.js && node scripts/build-hermes-skills.js",
     "check": "node scripts/build-rules.js --check",
+    "figures": "node bench/charts.mjs && elyx render design/readme/hero.elyx --ref hero --scale 2 -o assets/readme/hero.png && elyx render design/readme/compress.elyx --ref compress --scale 2 -o assets/readme/compress.png",
     "test": "node --test eso/*.test.js tests/*.test.js hooks/*.test.js && node scripts/build-rules.js --check"
   },
   "files": [

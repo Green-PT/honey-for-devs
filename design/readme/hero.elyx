@@ -1,0 +1,294 @@
+use "fonts/InterTight.ttf"
+use "fonts/GeistMono-Variable.ttf"
+
+import "tokens.elyx" as T
+import "assets/hex.svg" as hexMark
+
+// README hero: what Honey is, three measured numbers, `honey doctor` as the product shot.
+// Rendered to assets/readme/hero.png by `npm run design`.
+export hero = frame {
+  title: "README hero",
+  caption: "880 wide, rendered at 2x. Numbers: bench/results/full-opus55b and bench/hook/RESULTS.md.",
+  left: 0px,
+  top: 0px,
+  width: 880px,
+  layout: {stack: {align-items: .stretch, item-gap: 40px}},
+  fill: [
+    T.colors.panel,
+    {
+      radial-gradient: {
+        at: point(82%, 8%),
+        angle: 0deg,
+        radius: [46%, 60%],
+        stops: [stop(0%, T.colors.glow), stop(100%, T.colors.clear)]
+      }
+    }
+  ],
+  corner-radius: T.radius.panel,
+  overflow: .clip,
+  padding: 44px,
+  children: [copy, shot],
+
+  copy = frame {
+    width: 380px,
+    layout: {stack: {direction: .column, item-gap: 28px}},
+    children: [brand, message, stats],
+
+    brand = frame {
+      // Bottom-aligned: with body leading the byline lands on the name's baseline.
+      layout: {stack: {align-items: .end, item-gap: 10px}},
+      children: [mark, name, by],
+
+      mark = asset {
+        width: 19px,
+        height: 22px,
+        contents: hexMark
+      }
+
+      name = text {
+        fill: T.colors.ink,
+        contents: "Honey",
+        font-size: 19,
+        font-family: T.fonts.display,
+        font-style: T.weights.strong,
+        letter-spacing: T.tracking.h2
+      }
+
+      by = text {
+        fill: T.colors.muted,
+        contents: "by GreenPT",
+        font-size: T.size.small,
+        font-family: T.fonts.ui,
+        line-height: T.leading.body
+      }
+    }
+
+    message = frame {
+      width: 100%,
+      layout: {stack: {direction: .column, item-gap: 12px}},
+      children: [eyebrow, title, sub],
+
+      eyebrow = text {
+        fill: T.colors.primary,
+        contents: "I SHRUNK THE AI",
+        font-size: T.size.label,
+        font-family: T.fonts.mono,
+        font-style: T.weights.medium,
+        letter-spacing: T.tracking.label
+      }
+
+      title = text {
+        width: 100%,
+        fill: T.colors.ink,
+        contents: "Coding agents that\nwrite less, read less.",
+        font-size: T.size.display,
+        font-family: T.fonts.display,
+        font-style: T.weights.strong,
+        line-height: T.leading.display,
+        letter-spacing: T.tracking.display
+      }
+
+      sub = text {
+        width: 100%,
+        fill: T.colors.muted,
+        contents: "A skill, an output compressor and a CLI.\nSame answers, fewer tokens, measured on 26 models.",
+        font-size: T.size.lead,
+        font-family: T.fonts.ui,
+        line-height: T.leading.body,
+        letter-spacing: T.tracking.body
+      }
+    }
+
+    stats = frame {
+      width: 100%,
+      layout: {stack: {item-gap: 16px}},
+      border: {color: T.colors.line, sides: .top},
+      padding: [20px, 0px, 0px],
+      children: [s1, s2, s3],
+
+      s1 = frame {
+        width: 124px,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [v, l],
+
+        v = text {
+          fill: T.colors.primary,
+          contents: "−40%",
+          font-size: T.size.stat,
+          font-family: T.fonts.display,
+          font-style: T.weights.strong,
+          letter-spacing: T.tracking.display
+        }
+
+        l = text {
+          fill: T.colors.muted,
+          contents: "output tokens",
+          font-size: T.size.small,
+          font-family: T.fonts.ui,
+          line-height: T.leading.body
+        }
+      }
+
+      s2 = frame {
+        width: 124px,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [v, l],
+
+        v = text {
+          fill: T.colors.primary,
+          contents: "−52%",
+          font-size: T.size.stat,
+          font-family: T.fonts.display,
+          font-style: T.weights.strong,
+          letter-spacing: T.tracking.display
+        }
+
+        l = text {
+          fill: T.colors.muted,
+          contents: "lines of code",
+          font-size: T.size.small,
+          font-family: T.fonts.ui,
+          line-height: T.leading.body
+        }
+      }
+
+      s3 = frame {
+        width: 124px,
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [v, l],
+
+        v = text {
+          fill: T.colors.primary,
+          contents: "−21%",
+          font-size: T.size.stat,
+          font-family: T.fonts.display,
+          font-style: T.weights.strong,
+          letter-spacing: T.tracking.display
+        }
+
+        l = text {
+          fill: T.colors.muted,
+          width: 100%,
+          contents: "conversation cost,\ncompression on",
+          font-size: T.size.small,
+          font-family: T.fonts.ui,
+          line-height: T.leading.body
+        }
+      }
+    }
+  }
+
+  shot = frame {
+    width: 372px,
+    layout: {stack: {direction: .column}},
+    fill: T.colors.well,
+    border: T.colors.line,
+    shadow: {
+      drop-shadow: {
+        color: rgb(0%, 0%, 0%, 40%),
+        offset: point(0px, 18px),
+        blur-radius: 40px
+      }
+    },
+    corner-radius: T.radius.card,
+    // Crops the bar's fill to the rounded corners.
+    overflow: .clip,
+    children: [bar, body],
+
+    bar = frame {
+      width: 100%,
+      height: 36px,
+      layout: {stack: {justify-content: .space-between, align-items: .center}},
+      fill: T.colors.raised,
+      border: {color: T.colors.line, sides: .bottom},
+      padding: [0px, 18px],
+      children: [lights, label, balance],
+
+      lights = frame {
+        layout: {stack: {item-gap: 7px}},
+        children: [a, b, c],
+
+        a = frame {
+          width: 10px,
+          height: 10px,
+          fill: T.colors.faint,
+          opacity: 0.4,
+          corner-radius: T.radius.pill
+        }
+
+        b = frame {
+          width: 10px,
+          height: 10px,
+          fill: T.colors.faint,
+          opacity: 0.4,
+          corner-radius: T.radius.pill
+        }
+
+        c = frame {
+          width: 10px,
+          height: 10px,
+          fill: T.colors.faint,
+          opacity: 0.4,
+          corner-radius: T.radius.pill
+        }
+      }
+
+      label = text {
+        fill: T.colors.muted,
+        contents: "honey doctor",
+        font-size: T.size.label,
+        font-family: T.fonts.mono
+      }
+
+      // As wide as the lights, so the title sits in the middle of the bar.
+      balance = frame {
+        width: 44px,
+        height: 10px
+      }
+    }
+
+    body = frame {
+      width: 100%,
+      // One blank line between blocks, as a terminal prints them.
+      layout: {stack: {direction: .column, item-gap: 18px}},
+      padding: [18px, 18px, 20px],
+      children: [cmd, intro, table, idle],
+
+      cmd = text {
+        fill: T.colors.ink,
+        subrange: {range: [0, 1], fill: T.colors.primary},
+        contents: "$ honey doctor",
+        font-size: T.size.code,
+        font-family: T.fonts.mono,
+        line-height: T.leading.code
+      }
+
+      intro = text {
+        fill: T.colors.body,
+        subrange: {range: [84, 104], fill: T.colors.ink},
+        contents: "Claude Code, last 30 days: 1,677 sessions,\n205,945 requests, $33,621 at list price.\n$5,442 of that (16%) was carrying what the app\nadds before you type:",
+        font-size: T.size.code,
+        font-family: T.fonts.mono,
+        line-height: T.leading.code
+      }
+
+      table = text {
+        fill: T.colors.body,
+        subrange: {range: [0, 48], fill: T.colors.faint},
+        contents: "What every request carries   Tokens  Calls  Cost\nBuilt-in tool definitions    22,798         $876\nSkills list                  10,471         $847\nSystem prompt                15,551         $603\nInstruction file: CLAUDE.md  16,816         $594",
+        font-size: T.size.code,
+        font-family: T.fonts.mono,
+        line-height: T.leading.code
+      }
+
+      idle = text {
+        fill: T.colors.body,
+        subrange: {range: [99, 111], fill: T.colors.ink},
+        contents: "Idle: 1,749 times a session went on after its\ncache had expired, and its context was billed\nagain: $5,789 (17%).",
+        font-size: T.size.code,
+        font-family: T.fonts.mono,
+        line-height: T.leading.code
+      }
+    }
+  }
+}

@@ -63,13 +63,13 @@ for (const [label, root] of [["clean", ROOT], ["mangled", MANGLED]]) {
   test(`PostToolUse command crushes output with ${label} plugin root`, posixOnly, () => {
     const cfg = activeConfigDir();
     const bigArray = Array.from({ length: 50 }, (_, i) => ({
-      id: i, level: i === 37 ? "error" : "info", msg: `event ${i} on worker ${i % 4}`,
+      id: i, level: i === 37 ? "error" : "info", msg: `event ${i} on worker ${i % 4}: request handled by the worker, nothing else to report here`,
     }));
     const out = JSON.parse(runCommand(command("PostToolUse"), root, {
       input: JSON.stringify({ tool_name: "Bash", tool_response: { stdout: JSON.stringify(bigArray) } }),
       env: { CLAUDE_CONFIG_DIR: cfg, HONEY_CCR_DIR: path.join(cfg, "ccr") },
     }));
-    assert.match(out.hookSpecificOutput.updatedToolOutput.stdout, /eson retrieve [0-9a-f]{16}/);
+    assert.match(out.hookSpecificOutput.updatedToolOutput.stdout, /one per line: \S+[0-9a-f]{16}\.json /);
   });
 }
 

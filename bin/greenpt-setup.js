@@ -14,6 +14,16 @@ const tilde = (p) => (p.startsWith(home()) ? "~" + p.slice(home().length) : p);
 const KEY_FILE = () => path.join(xdg(), "honey", "greenpt.key");
 const MARK = ["# >>> honey greenpt >>>", "# <<< honey greenpt <<<"];
 
+// The reasoning levels a model takes; GreenPT answers 400 to any other.
+// shortcut: by name, from docs.greenpt.ai/reasoning; xhigh and max measured 2026-12. Read
+// them from /models once it reports them.
+const LEVELS = ["none", "low", "medium", "high", "xhigh", "max"];
+function levels(id) {
+  if (/deepseek-v4\.1|glm-5\.3/.test(id)) return LEVELS;
+  if (/mistral-medium/.test(id)) return ["none", "high"];
+  return LEVELS.slice(/green-r|gpt-oss|llama|qwen3-/.test(id) ? 1 : 0, 4);
+}
+
 // JSONC → JSON: drops // and /* */ comments outside strings, and trailing commas.
 function parseJsonc(src) {
   try {
@@ -68,6 +78,13 @@ function writeKeyFile(key) {
 // remove() puts them back. It lives in ~/.config/honey/greenpt.json (mode 600)
 // because a replaced value can be the user's own key. First setup wins: re-running
 // setup never overwrites what it saved.
+// Pi's own names, off to xhigh; its highest is GreenPT's highest. null hides a level.
+const piLevels = (id) => {
+  const has = levels(id);
+  const pick = (e) => (has.includes(e) ? e : null);
+  return { off: pick("none"), minimal: null, low: pick("low"), medium: pick("medium"), high: "high", xhigh: pick("max") };
+};
+
 const APPS = {
   opencode: {
     // OpenCode merges opencode.json then opencode.jsonc; the .jsonc wins, so write there when it exists.
@@ -93,9 +110,10 @@ const APPS = {
       g.options = { ...g.options, baseURL: base, apiKey: `{file:${tilde(KEY_FILE())}}` };
       g.models ||= {};
       for (const m of models) {
-        if (g.models[m]) continue;
-        g.models[m] = { name: m, tool_call: true };
-        state.opencode.added.push(m);
+        const ours = state.opencode.added.includes(m); // an earlier setup's entry gets today's settings
+        if (g.models[m] && !ours) continue;
+        g.models[m] = { name: m, tool_call: true, reasoning: true, variants: Object.fromEntries(levels(m).map((e) => [e, { reasoningEffort: e }])) };
+        if (!ours) state.opencode.added.push(m);
       }
       g.whitelist = models; // exactly the key's models, whatever else the catalog lists
       const active = cfg.model || "";
@@ -158,7 +176,8 @@ const APPS = {
         baseUrl: base,
         api: "openai-completions",
         apiKey: `!cat ${tilde(KEY_FILE())}`,
-        models: models.map((id) => byId[id] || { id }),
+        compat: { supportsDeveloperRole: false, supportsReasoningEffort: true, ...prev.compat },
+        models: models.map((id) => ({ id, reasoning: true, thinkingLevelMap: piLevels(id), ...byId[id] })),
       };
       const d = f.s.json;
       if (!(d.defaultProvider === "greenpt" && models.includes(d.defaultModel))) Object.assign(d, { defaultProvider: "greenpt", defaultModel: model });
@@ -215,4 +234,4 @@ const APPS = {
   },
 };
 
-module.exports = { APPS, parseJsonc, writeKeyFile, KEY_FILE };
+module.exports = { APPS, parseJsonc, writeKeyFile, KEY_FILE, levels };

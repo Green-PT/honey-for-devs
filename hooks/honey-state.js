@@ -56,6 +56,12 @@ function activeMode(start) {
   return m && m !== "off" ? m : null;
 }
 
+// Codex and OpenCode have no session hook to set a mode: their rules file is always on
+// once installed, and the Mac app swaps it for a `honey:mode=off` stub when Honey is off.
+function agentOn(rulesFile, start) {
+  return (readFile(rulesFile) || "").indexOf("honey:mode=off") < 0 && readMode(start) !== "off";
+}
+
 function projectRoot() {
   if (process.env.CLAUDE_PROJECT_DIR) return process.env.CLAUDE_PROJECT_DIR;
   try {
@@ -75,7 +81,7 @@ function normalize(m) {
   return m === "off" || MODES.indexOf(m) >= 0 ? m : "full";
 }
 
-module.exports = { readMode, activeMode, projectFlag, globalFlag };
+module.exports = { readMode, activeMode, agentOn, projectFlag, globalFlag };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

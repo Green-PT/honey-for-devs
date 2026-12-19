@@ -60,7 +60,9 @@ node scripts/eco-session.js        # newest session, or --transcript PATH
 [tokscale](https://github.com/junhoyeo/tokscale)) reads the session data your
 coding agents already write to disk and reports **actual token usage** —
 tokens, approximate USD, CO₂e and water — per app and model. Zero dependencies,
-no network, nothing leaves your machine.
+no network, nothing leaves your machine. For what each request carries before you type
+(system prompt, tool definitions, MCP servers) and what that costs, run `honey doctor`;
+every command is in [cli.md](cli.md).
 
 | App | Source |
 |---|---|
@@ -106,3 +108,15 @@ Details that keep the numbers honest:
   Everything else is footnoted, not estimated. The figures stay modeled
   counterfactuals (`est. modeled from bench/results/… — not measured`), same
   basis as the badge.
+- **Output compression is measured** — the hook that shortens Bash output writes what it
+  removed, and every time the agent reads a saved original back, to
+  `.honey-compress-ledger.jsonl`. `--savings` reports the net as its own line
+  (`measured: output compression kept … input tokens out of context`): characters ÷ 3.7
+  (the ratio over 142k real outputs), priced once at the session model's input rate. The
+  cache re-reads it avoids on later turns are left out, and so is the cost of the extra
+  request a read-back takes, so treat it as an estimate of tokens, not a bill.
+- **Long prompts, one-hour cache, euros** — a Haiku 5.5 request over 100K tokens and a
+  GPT-6 request over 272K are billed at their higher rate, per request. Claude Code's
+  cache writes are kept for an hour and priced at 2x input, not 1.25x. GreenPT models are listed in euros
+  and converted at the rate in `bench/pricing.json`; a coding plan pays a flat fee, so
+  their $ is the pay-as-you-go equivalent.

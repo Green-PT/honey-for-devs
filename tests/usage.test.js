@@ -11,7 +11,7 @@ const { spawnSync, execFileSync } = require("child_process");
 
 const BIN = path.join(__dirname, "..", "bin", "usage.js");
 const FX = path.join(__dirname, "fixtures", "usage");
-const { dollars, day } = require(BIN);
+const { dollars, priced, longExtra, day } = require(BIN);
 
 let HAS_SQLITE = true;
 try {
@@ -88,7 +88,7 @@ test("--json: exact per-app numbers, usd math, gco2 present", (t) => {
   const codex = rows.find((r) => r.app === "codex");
   assert.equal(codex.input, 400); // input_tokens - cached_input_tokens
   assert.equal(codex.cacheRead, 600);
-  close(codex.usd, (400 * 2.5 + 600 * 2.5 * 0.1 + 50 * 15) / 1e6);
+  close(codex.usd, (400 * 5 + 600 * 5 * 0.1 + 50 * 30) / 1e6);
   for (const r of rows) assert.ok(r.gco2 > 0, `gco2 missing for ${r.app}/${r.model}`);
   if (!HAS_SQLITE) return t.skip("no sqlite3 — opencode rows unchecked");
   const glm = rows.find((r) => r.model === "glm-5.2");
@@ -183,6 +183,13 @@ before(() => {
     { ts: Date.UTC(2026, 0, 4), transcript_path: mystery, mode: "full" },
   ];
   fs.writeFileSync(path.join(tmp, ".honey-usage-ledger.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n") + "\n");
+  // Output compression: 3,700 chars = 1,000 tokens removed in s1, 100 read back, 100 with no model.
+  const squeezed = [
+    { ts: Date.UTC(2026, 0, 1), agent: "claude", session: lines[0].transcript_path, before: 7400, after: 3700 },
+    { ts: Date.UTC(2026, 0, 1), agent: "claude", session: lines[0].transcript_path, lookup: 370 },
+    { ts: Date.UTC(2026, 0, 1), agent: "opencode", session: "ses_x", before: 740, after: 370 },
+  ];
+  fs.writeFileSync(path.join(tmp, ".honey-compress-ledger.jsonl"), squeezed.map((l) => JSON.stringify(l)).join("\n") + "\n");
 });
 
 test("--savings: ledger-gated, stamp-gated, dedup holds; unstamped models footnoted", () => {
@@ -204,6 +211,15 @@ test("--savings: ledger-gated, stamp-gated, dedup holds; unstamped models footno
   const table = run(["--savings"], { CLAUDE_CONFIG_DIR: savingsCfg });
   assert.match(table.stdout, /tracked since 2026-01-01/);
   assert.match(table.stdout, /no committed bench stamp — no savings claimed/);
+
+  // Measured, net of read-backs, priced at the session's own input rate; no model, no price.
+  const c = sv.compression;
+  assert.deepEqual([c.outputs, c.lookups], [2, 1]);
+  close(c.savedTokens, 1000);
+  close(c.unpricedTokens, 100);
+  close(c.savedUsd, dollars("claude-opus-5", { input: 900 }));
+  assert.ok(c.savedGco2 > 0);
+  assert.match(table.stdout, /measured: output compression kept 1,000 input tokens out of context .* 2 outputs shortened, 1 read back/);
 });
 
 test("--savings: honors date filters, rejects --client/--daily", () => {
@@ -237,8 +253,16 @@ test("SessionStart hook appends a ledger line when Honey is active", () => {
 test("unit: dollars() rates and cache multipliers mirror bench/pricing.json", () => {
   close(dollars("claude-opus-5", { input: 1e6 }), 5.0);
   close(dollars("claude-opus-5", { cache_write: 1e6 }), 5.0 * 1.25); // _default multiplier
-  close(dollars("gpt-5.5", { cache_write: 1e6 }), 2.5 * 1.0); // row's own multiplier
-  close(dollars("gpt-5.5", { cache_read: 1e6 }), 2.5 * 0.1);
+  close(dollars("gpt-5.5", { cache_write: 1e6 }), 5.0 * 1.0); // row's own multiplier
+  close(dollars("glm-5.3-flash", { input: 1e6 }), 0.11 * 1.0704); // GreenPT lists euros
+  const big = { input: 1000, cache_read: 100000, output: 1000 }; // one Haiku 5.5 request over 100K: 5x
+  close(dollars("claude-haiku-5-5", big) + longExtra("claude-haiku-5-5", big), 5 * dollars("claude-haiku-5-5", big));
+  assert.equal(longExtra("claude-haiku-5-5", { input: 99000, output: 1000 }), 0);
+  assert.equal(longExtra("claude-opus-5-5", big), 0);
+  // Claude Code keeps its cache for an hour: those writes are 2x input, not 1.25x.
+  close(priced({ model: "claude-opus-5-5", input: 0, output: 0, cacheRead: 0, cacheWrite: 1e6, cacheWrite1h: 1e6 }), 4.0 * 2);
+  close(priced({ model: "claude-opus-5-5", input: 0, output: 0, cacheRead: 0, cacheWrite: 1e6 }), 4.0 * 1.25);
+  close(dollars("gpt-5.5", { cache_read: 1e6 }), 5.0 * 0.1);
   close(dollars("some-unknown-model", { input: 1e6, output: 1e6 }), 3.0 + 15.0); // _default
 });
 

@@ -20,6 +20,9 @@ const text = (c) =>
 
 // ---- request translation ----------------------------------------------------
 
+// The levels GreenPT's models take (measured 2026-12: DeepSeek V4.1 and GLM 5.3 think longer up to max).
+const EFFORT = { none: "none", minimal: "minimal", low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max", ultra: "max" };
+
 function fromAnthropic(b) {
   const messages = [];
   if (b.system) messages.push({ role: "system", content: text(b.system) });
@@ -56,6 +59,7 @@ function fromAnthropic(b) {
       function: { name: t.name, description: t.description, parameters: t.input_schema },
     })),
     tool_choice: tc && ({ auto: "auto", any: "required", none: "none" }[tc.type] || { type: "function", function: { name: tc.name } }),
+    reasoning_effort: b.thinking?.type === "disabled" ? "none" : EFFORT[b.output_config?.effort],
     max_tokens: b.max_tokens,
     temperature: b.temperature,
     top_p: b.top_p,
@@ -113,6 +117,7 @@ function fromResponses(b) {
       messages,
       tools,
       tool_choice: tc && typeof tc === "object" ? { type: "function", function: { name: tc.name } } : tc,
+      reasoning_effort: EFFORT[b.reasoning?.effort],
       max_tokens: b.max_output_tokens,
       temperature: b.temperature,
       top_p: b.top_p,
@@ -126,10 +131,16 @@ async function openUpstream(base, key, chat, signal) {
   const r = await fetch(base + "/chat/completions", {
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({ ...chat, tools: chat.tools?.length ? chat.tools : undefined, stream: true, stream_options: { include_usage: true } }),
+    // Without tools (a summary, a title) GreenPT refuses a tool_choice.
+    body: JSON.stringify({ ...chat, ...(!chat.tools?.length && { tools: undefined, tool_choice: undefined }), stream: true, stream_options: { include_usage: true } }),
     signal,
   });
-  if (!r.ok) throw Object.assign(new Error((await r.text()) || r.statusText), { status: r.status });
+  if (!r.ok) {
+    const error = await r.text();
+    // Each model accepts its own set of levels: step down to high, then to the model's default.
+    if (r.status === 400 && chat.reasoning_effort && /reasoning_effort/.test(error)) return openUpstream(base, key, { ...chat, reasoning_effort: { xhigh: "high", max: "high" }[chat.reasoning_effort] }, signal);
+    throw Object.assign(new Error(error || r.statusText), { status: r.status });
+  }
   return r;
 }
 
@@ -313,13 +324,20 @@ async function toResponses(evs, model, write, custom) {
 
 const digest = (s) => crypto.createHash("sha256").update(String(s)).digest();
 
-function createProxy({ key, token, model, models = [], base = DEFAULT_BASE }) {
-  const known = new Set(models);
+// Takes its options, or a function that returns them: the key can change while it runs.
+function createProxy(options) {
   return http.createServer(async (req, res) => {
     const json = (status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
+    let opts;
+    try {
+      opts = typeof options === "function" ? await options() : options;
+    } catch (e) {
+      return json(502, { error: { type: "upstream_error", message: e.message } });
+    }
+    const { key, token, model, models = [], aliases = {}, base = DEFAULT_BASE } = opts;
     const got = req.headers["x-api-key"] || (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     if (!crypto.timingSafeEqual(digest(got), digest(token))) return json(401, { error: { type: "authentication_error", message: "invalid local token" } });
 
@@ -346,7 +364,8 @@ function createProxy({ key, token, model, models = [], base = DEFAULT_BASE }) {
     // shortcut: ~4 chars/token estimate; GreenPT has no token-count endpoint.
     if (route === "count") return json(200, { input_tokens: Math.ceil(JSON.stringify(body).length / 4) });
 
-    const use = known.has(body.model) ? body.model : model;
+    const wanted = aliases[body.model] || body.model;
+    const use = models.includes(wanted) ? wanted : model;
     const { chat, custom } = route === "anthropic" ? { chat: fromAnthropic(body) } : fromResponses(body);
     const abort = new AbortController();
     res.on("close", () => abort.abort());
