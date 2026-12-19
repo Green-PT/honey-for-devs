@@ -12,6 +12,7 @@
 //   honey restore                    undo a session that was killed before it could
 //   honey serve [--port 11435]       run the proxy only, for other agents
 //   honey setup <opencode|pi|terminal> [--remove]   point an app at GreenPT, all models
+//   honey doctor [--days 30] [--json] what your Claude Code setup carries on every request, and what it costs
 //
 // Every model the key has is available; the first chat model is the default
 // (--model <id> overrides it for one run). GREENPT_API_KEY overrides the saved
@@ -497,6 +498,8 @@ async function main() {
     fs.rmSync(SETUP.KEY_FILE(), { force: true });
     console.log(key ? "Key removed." : "No key was saved.");
     if (removed.length) console.log(`GreenPT removed from: ${removed.join(", ")}.`);
+  } else if (cmd === "doctor") {
+    await require("./doctor").main(argv);
   } else if (cmd === "models") {
     const models = await listModels(apiKey());
     for (const m of models) console.log((m === models[0] ? "* " : "  ") + m);
