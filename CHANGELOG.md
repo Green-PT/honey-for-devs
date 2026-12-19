@@ -32,6 +32,8 @@ tagged on `main`.
   on 26 Claude, OpenAI and GreenPT models (`bench/hook/api.mjs`).
 - `honey-usage --savings` adds what output compression measurably kept out of context,
   net of read-backs, from a ledger the hook writes.
+- `bench/session/replay.mjs`: where a whole session's tokens, cost and energy go, per
+  kind of content, replayed from the sessions recorded on your machine.
 
 ### Changed
 - CO₂ now uses the token-based method of Llopis-Garcia (2026, *Sustainable Production
@@ -52,6 +54,8 @@ tagged on `main`.
 - CI on Node 22; `@toon-format/toon` 2.3.1 (GHSA-p95v-992w-h6c3).
 
 ### Fixed
+- Claude Code spend was understated by about a fifth: it keeps its prompt cache for an
+  hour, billed at 2x input, and those writes were priced at 1.25x.
 - Compressed output names the saved file instead of an `eson` command plugin and app
   installs don't have, and reading that file back is no longer compressed again.
 - The CO₂ badge never rendered since 1.4.0: the statusline referenced a removed `DIR`.
