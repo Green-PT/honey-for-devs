@@ -32,3 +32,94 @@ test('every rule file an agent copies exists', () => {
   for (const a of RULE_AGENTS)
     assert.ok(fs.existsSync(path.join(ROOT, a.src)), `missing ${a.src} for ${a.id}`);
 });
+
+// ---- output compressor: run the real installer against throwaway homes -------
+const os = require('os');
+const { spawnSync } = require('child_process');
+const { pathToFileURL } = require('url');
+
+const rows = JSON.stringify(Array.from({ length: 60 }, (_, i) => ({ id: i, status: 'ok', msg: 'request handled normally' })));
+
+function sandbox() {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'honey-install-'));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CODEX_HOME: path.join(home, '.codex'),
+    XDG_CONFIG_HOME: path.join(home, '.config'), CLAUDE_CONFIG_DIR: path.join(home, '.claude'), HONEY_CCR_DIR: path.join(home, 'ccr') };
+  // --hooks for installs: the full codex install calls the real `codex` and GitHub.
+  const run = (...args) => spawnSync(process.execPath, [path.join(ROOT, 'bin', 'install.js'), ...args], { env, encoding: 'utf8' });
+  return { home, env, run, hooksFile: path.join(home, '.codex', 'hooks.json') };
+}
+const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+
+test('codex: the hook is added beside the user\'s own, once, and replaces the output', { skip: process.platform === 'win32' }, () => {
+  const { env, run, hooksFile } = sandbox();
+  const own = { matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mine' }] };
+  fs.mkdirSync(path.dirname(hooksFile), { recursive: true });
+  fs.writeFileSync(hooksFile, JSON.stringify({ description: 'mine', hooks: { Stop: [own], PostToolUse: [own] } }));
+
+  assert.equal(run('--hooks', '--only', 'codex').status, 0);
+  const first = fs.readFileSync(hooksFile, 'utf8');
+  const installed = read(hooksFile);
+  assert.deepEqual([installed.description, installed.hooks.Stop, installed.hooks.PostToolUse[0]], ['mine', [own], own]);
+  assert.equal(installed.hooks.PostToolUse.length, 2);
+  run('--hooks', '--only', 'codex');
+  assert.equal(fs.readFileSync(hooksFile, 'utf8'), first, 'a rewrite would cost the user their approval');
+
+  const fire = (command = installed.hooks.PostToolUse[1].hooks[0].command, id = 'call_1') => spawnSync('/bin/sh', ['-c', command], {
+    env, encoding: 'utf8', input: JSON.stringify({ tool_name: 'Bash', tool_use_id: id, cwd: env.HOME, tool_input: { command: 'x' }, tool_response: rows }) });
+  const reply = JSON.parse(fire().stdout);
+  assert.equal(reply.continue, false);
+  assert.match(reply.reason, /15 of 60 rows shown/);
+  assert.equal(fire(undefined, 'exec-1').stdout, '', 'Codex ignores a replacement in code mode');
+  assert.equal(fire('"/gone/node" x 2>/dev/null || true').status, 0);
+
+  const rules = path.join(env.CODEX_HOME, 'AGENTS.md');
+  fs.writeFileSync(rules, '<!-- honey:mode=off -->\nHoney (I Shrunk the AI) is off.');
+  assert.equal(fire().stdout, '', 'off in the Mac app turns it off here too');
+});
+
+test('codex: an unreadable hooks.json is left alone and reported', () => {
+  const { run, hooksFile } = sandbox();
+  fs.mkdirSync(path.dirname(hooksFile), { recursive: true });
+  fs.writeFileSync(hooksFile, '{ not json');
+  assert.equal(run('--hooks', '--only', 'codex').status, 1);
+  assert.equal(fs.readFileSync(hooksFile, 'utf8'), '{ not json');
+});
+
+test('codex: uninstall removes only Honey\'s hook', () => {
+  const { env, run, hooksFile } = sandbox();
+  env.PATH = path.join(env.HOME, 'no-codex-here'); // never touch a real codex plugin
+  run('--hooks', '--only', 'codex');
+  run('--uninstall', '--only', 'codex');
+  assert.ok(!fs.existsSync(hooksFile), 'a file that only held our hook goes away');
+  assert.ok(!fs.existsSync(path.join(env.CODEX_HOME, 'honey')));
+
+  const own = { hooks: { PostToolUse: [{ matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mine' }] }] } };
+  fs.writeFileSync(hooksFile, JSON.stringify(own));
+  run('--hooks', '--only', 'codex');
+  run('--uninstall', '--only', 'codex');
+  assert.deepEqual(read(hooksFile), own);
+});
+
+test('opencode: the installed plugin compresses bash output, and only that', async () => {
+  const { env, run } = sandbox();
+  const dir = path.join(env.XDG_CONFIG_HOME, 'opencode');
+  assert.equal(run('--only', 'opencode').status, 0);
+  const file = path.join(dir, 'plugins', 'honey.js');
+  // .mjs copy: plain node only guesses ESM for a bare .js, OpenCode's runtime doesn't care.
+  fs.copyFileSync(file, path.join(dir, 'plugins', 'honey.mjs'));
+  const { default: plugin } = await import(pathToFileURL(path.join(dir, 'plugins', 'honey.mjs')));
+  const after = (await plugin({ directory: env.HOME }))['tool.execute.after'];
+  const fire = async (tool, command) => {
+    const output = { output: rows };
+    await after({ tool, args: { command } }, output);
+    return output.output;
+  };
+  const view = await fire('bash', 'x');
+  assert.match(view, /15 of 60 rows shown/);
+  const saved = view.match(/one per line: (\S+) /)[1];
+  assert.deepEqual(JSON.parse(fs.readFileSync(saved, 'utf8')), JSON.parse(rows));
+  assert.equal(await fire('bash', 'cat ' + saved), rows);
+  assert.equal(await fire('read', 'x'), rows);
+  run('--uninstall', '--only', 'opencode');
+  assert.ok(!fs.existsSync(file) && !fs.existsSync(path.join(dir, 'honey')));
+});

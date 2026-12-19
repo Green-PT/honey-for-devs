@@ -9,8 +9,9 @@
 // symlinks, installing a plugin with zero skills. So the tree is a real copy,
 // generated and committed the same way .openclaw/skills/ is.
 //
-// `hooks` is dropped from the copied manifest: `codex features list` reports
-// plugin_hooks as removed, so hooks/hooks.json can never fire under Codex.
+// `hooks` is dropped from the copied manifest: hooks/hooks.json speaks Claude Code's
+// reply format, and Codex asks for a new approval whenever a plugin's files change.
+// bin/install.js wires ~/.codex/hooks.json instead.
 //
 // Run:  node scripts/build-codex-plugin.js
 // tests/codex-plugin.test.js fails if the committed copy is stale.

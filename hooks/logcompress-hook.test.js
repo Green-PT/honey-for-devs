@@ -11,12 +11,12 @@ const path = require("node:path");
 const HOOK = path.join(__dirname, "logcompress-hook.js");
 const ESO = path.join(__dirname, "..", "bin", "eso.js");
 
-function runHook(toolOutput, { mode = "full" } = {}) {
+function runHook(toolOutput, { mode = "full", command = "cat log" } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "honey-gc-test-"));
   const ccrDir = path.join(tmp, "ccr");
   fs.writeFileSync(path.join(tmp, ".honey-active"), mode);
   const stdout = execFileSync("node", [HOOK], {
-    input: JSON.stringify({ tool_name: "Bash", tool_response: { stdout: toolOutput, stderr: "warn", interrupted: false } }),
+    input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, tool_response: { stdout: toolOutput, stderr: "warn", interrupted: false } }),
     env: { ...process.env, CLAUDE_CONFIG_DIR: tmp, HONEY_CCR_DIR: ccrDir },
     encoding: "utf8",
   });
@@ -41,14 +41,35 @@ test("big uniform JSON array is crushed, stashed, and retrievable", () => {
   const view = JSON.parse(viewJson);
   assert.ok(view.length < bigArray.length, "view is smaller than the original");
   assert.ok(view.some((r) => r.id === 37), "anomaly row survives the crush");
-  assert.ok(view.some((r) => typeof r._ccr === "string"), "sentinel present");
+  assert.ok(!view.some((r) => "_ccr" in r), "the note says it, no marker row");
+  assert.match(note, /^15 of 50 rows shown.* By level: info 49, error 1\. /, "counts are done for the model");
 
-  const hash = note.match(/eson retrieve ([0-9a-f]{16})/)[1];
+  // The note names the saved file itself: `eson` is not on PATH for plugin or app installs.
+  const file = note.match(/one per line: (\S+) /)[1];
+  const saved = fs.readFileSync(file, "utf8");
+  assert.deepStrictEqual(JSON.parse(saved), bigArray);
+  assert.strictEqual(saved.split("\n").filter((l) => l.includes('"id":37,')).length, 1, "a grep for one row returns one line");
+  const hash = path.basename(file, ".json");
+  const [entry] = fs.readFileSync(path.join(ccrDir, "..", ".honey-compress-ledger.jsonl"), "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  assert.deepStrictEqual([entry.agent, entry.before, entry.after], ["claude", bigArrayJson.length, out.updatedToolOutput.stdout.length], "the saving is on record");
   const restored = execFileSync("node", [ESO, "retrieve", hash], {
     env: { ...process.env, HONEY_CCR_DIR: ccrDir },
     encoding: "utf8",
   });
   assert.deepStrictEqual(JSON.parse(restored), bigArray, "retrieve restores the original");
+});
+
+test("reading a saved original back is never compressed again", () => {
+  for (const command of ["cat /tmp/honey-ccr/0123456789abcdef.json", "eson retrieve 0123456789abcdef"])
+    assert.strictEqual(runHook(bigArrayJson, { command }).stdout, "", command);
+});
+
+test("the outlier in a number column is always in the sample", () => {
+  const rows = Array.from({ length: 120 }, (_, i) => ({ id: `req-${i}`, path: ["/a", "/b", "/c"][i % 3], ms: i === 70 ? 8421 : 40 + (i % 50) }));
+  const { stdout } = runHook(JSON.stringify(rows));
+  const [view, note] = JSON.parse(stdout).hookSpecificOutput.updatedToolOutput.stdout.split("\n[honey: ");
+  assert.ok(JSON.parse(view).some((r) => r.ms === 8421), "the slowest request is shown");
+  assert.match(note, /^1[5-9] of 120 rows shown \(first, last, a sample, each number column's lowest and highest\)\. By path: /);
 });
 
 test("small output passes through untouched", () => {
@@ -80,5 +101,19 @@ test("repetitive non-JSON text falls back to line collapse", () => {
   const { stdout } = runHook(lines);
   const out = JSON.parse(stdout).hookSpecificOutput.updatedToolOutput.stdout;
   assert.match(out, /⟨×40⟩/);
-  assert.match(out, /eson retrieve [0-9a-f]{16}/);
+  assert.match(out, /Full output: \S+[0-9a-f]{16}\.json — grep it/);
+});
+
+test("grep output names each file once and loses nothing", () => {
+  const { groupByFile } = require("./shrink");
+  const long = "src/components/settings/panel.js";
+  const block = [...Array(12)].map((_, i) => `${long}${i % 4 === 3 ? "-" : ":"}${i + 1}${i % 4 === 3 ? "-" : ":"}  const a${i} = "x:y";`);
+  const raw = ["$ grep", ...block, "--", "other.js:3:single", "https://example.com/a:1", "09:30:01 tick"].join("\n");
+  const view = groupByFile(raw);
+  assert.ok(view.length < raw.length * 0.75);
+  assert.deepStrictEqual(view.split("\n").slice(0, 3), ["$ grep", long + ":", ' 1:  const a0 = "x:y";']);
+  assert.ok(view.endsWith(["--", "other.js:3:single", "https://example.com/a:1", "09:30:01 tick"].join("\n")), "anything else is untouched");
+  const back = view.split("\n").flatMap((l) => l === long + ":" ? [] : l.startsWith(" ") ? [long + (/^ \d+-/.test(l) ? "-" : ":") + l.slice(1)] : [l]);
+  assert.strictEqual(back.join("\n"), raw, "the original can be rebuilt");
+  assert.strictEqual(groupByFile("a.js:1:x\na.js:2:y\na.js:3:z"), null, "small output keeps its layout");
 });

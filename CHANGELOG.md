@@ -21,6 +21,18 @@ tagged on `main`.
   (0.25 L/kWh, PUE 1.25). `honey launch claude` sums it per session for the badge and
   `honey-eco`; other models keep SAEF.
 
+- Automatic Bash output compression now also runs in OpenCode (plugin) and Codex (hook,
+  approve once with `/hooks`; no effect on models Codex runs in code mode).
+  `install.js --hooks` (re)wires just that.
+- `grep`/compiler output names each file once instead of on every line: 1.4% of all Bash
+  tokens on 141k real outputs, where the older transforms saved 0.03% (`bench/hook`).
+- A sampled output always shows each number column's lowest and highest row (models
+  otherwise answered "which was slowest?" from the sample), and its note gives counts per
+  category and says to `grep` the saved file, which is written one row per line. Tested
+  on 26 Claude, OpenAI and GreenPT models (`bench/hook/api.mjs`).
+- `honey-usage --savings` adds what output compression measurably kept out of context,
+  net of read-backs, from a ledger the hook writes.
+
 ### Changed
 - CO₂ now uses the token-based method of Llopis-Garcia (2026, *Sustainable Production
   and Consumption* 70, doi:10.1016/j.spc.2026.11.003) with SAEF v3.2.0 factors (CC BY
@@ -32,10 +44,16 @@ tagged on `main`.
   is input and cache. `honey-usage --savings` prices saved output tokens.
 - Pricing for Claude Fable 5.2 / Mythos 5.2, the Sonnet 5.5 cache rate, and GPT-6.x
   (Astra, Sol, Terra, Luna); OpenAI cache writes no longer billed at 1.25x.
+- Pricing re-verified 2026-12-19: GPT-5.5 was listed at half its price; GPT-6.3 Astra,
+  GPT-5.6, Opus 4.5 and the Fable 5.1 cache rate added; GreenPT's GLM, Kimi and DeepSeek
+  models added in euros (they were billed at the $3/$15 fallback); Haiku 5.5 requests
+  over 100K tokens and GPT-6 requests over 272K are priced at their higher rate.
 - Bench client: adaptive thinking on current Claude models (`budget_tokens` 400s there).
 - CI on Node 22; `@toon-format/toon` 2.3.1 (GHSA-p95v-992w-h6c3).
 
 ### Fixed
+- Compressed output names the saved file instead of an `eson` command plugin and app
+  installs don't have, and reading that file back is no longer compressed again.
 - The CO₂ badge never rendered since 1.4.0: the statusline referenced a removed `DIR`.
 - GreenPT proxy: non-ASCII text split across network chunks no longer arrives corrupted; a
   tool call cut off by `max_tokens` ends as such instead of as an error; upstream errors and

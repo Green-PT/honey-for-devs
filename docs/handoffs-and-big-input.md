@@ -40,6 +40,36 @@ answer accuracy, **100%** with retrieve — and the lone crushed miss was a refu
 hallucination. Benches: `npm run bench:ccr` (tokens) and `npm run bench:ccr:comprehension`
 (quality). The `honey-ccr` skill tells the agent when to reach for it.
 
+### Automatic output compression — Claude Code, Codex, OpenCode
+
+A hook applies this to Bash output without the agent asking ([`hooks/shrink.js`](../hooks/shrink.js)):
+long uniform JSON arrays are sampled, repeated log lines collapse, and `grep`/compiler
+output names each file once. The third drops nothing. The first two save the original
+and end with a note the model can act on:
+
+```
+[honey: 16 of 90 rows shown (first, last, a sample, each number column's lowest and
+highest). By severity: warning 86, error 4. Rows not shown may differ. All rows, one per
+line: /tmp/honey-ccr/82f4….json — grep it, don't read it whole]
+```
+
+Counts are done in the hook because a model can't count rows it wasn't shown, and the
+lowest and highest of each number column are always in the sample: asked "which was
+slowest?", models otherwise answer from the rows they see. `/honey off`
+disables it.
+
+| Agent | Wired by | Good to know |
+|---|---|---|
+| Claude Code | the plugin | |
+| OpenCode | `install.js --only opencode` → `plugins/honey.js` | |
+| Codex | `install.js --only codex` → `~/.codex/hooks.json` | approve it once with `/hooks`. No effect on models Codex runs in "code mode" (OpenAI's current ones): Codex ignores hook replacements there. Works for models that call the shell directly, like GreenPT's through `honey launch codex` |
+
+What it saves ([`bench/hook/RESULTS.md`](../bench/hook/RESULTS.md)): **1.4% of all Bash
+tokens** over 141k real outputs, 14.6% on the 3.7% it touches, nearly all from naming files
+once. Most output is code the agent asked to read, and that is left alone. Sampling pays
+when the agent only skims the output and costs more than it saves when the agent has to go
+back for a row, because each look-up is one more request.
+
 > **Requirements:** the entry-time hook needs Claude Code **2.1.121+** (where
 > PostToolUse `updatedToolOutput` arrived for built-in tools); honey warns once at
 > session start on older builds. Piping explicitly (`some-tool | eson crush`) works
