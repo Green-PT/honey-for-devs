@@ -112,14 +112,17 @@ function claude(model, session, arm) {
     },
   };
 }
+// The rules go in as the first message. GPT-6.2 Sol and GPT-6.3 Astra never cache the
+// `instructions` field (measured: 0 of 3,300 tokens on every request), which made them
+// pay the rules in full each time. Runs made that way have no `v` and are kept apart.
 function openai(model, session, arm) {
-  const input = [], system = `${SYSTEM}\n${session}`;
+  const input = [{ role: "developer", content: `${SYSTEM}\n${session}` }];
   return {
     user: (text) => input.push({ role: "user", content: text }),
     results: (rs) => input.push(...rs.map((r) => ({ type: "function_call_output", call_id: r.id, output: r.output }))),
     async next() {
       const d = await post(via(arm, "https://api.openai.com") + "/v1/responses", { authorization: `Bearer ${process.env.OPENAI_API_KEY}` },
-        { model, instructions: system, input, store: false, prompt_cache_key: "honey-bench", include: ["reasoning.encrypted_content"], max_output_tokens: 16000, tools: toolsFor(arm).map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.schema, strict: false })) });
+        { model, input, store: false, prompt_cache_key: "honey-bench", include: ["reasoning.encrypted_content"], max_output_tokens: 16000, tools: toolsFor(arm).map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.schema, strict: false })) });
       if (d.status !== "completed") throw new Error("stopped: " + (d.incomplete_details?.reason || d.status));
       input.push(...d.output);
       const read = d.usage.input_tokens_details?.cached_tokens || 0;
@@ -177,11 +180,13 @@ async function converse(model, arm, name, rep) {
     const ok = right(r.text, want);
     q.push({ cls, right: ok, ...(!ok && { want, got: r.text.slice(-120) }), lookups, whole, reruns, ...(calls.length && { calls }), ...u });
   }
-  return { model, arm, name, rep, q };
+  return { model, arm, name, rep, ...(version(model) && { v: version(model) }), q };
 }
+// How a provider is called now; a run made another way is not compared with these.
+function version(model) { return provider(model) === openai ? 1 : 0; }
 
 const runs = () => (fs.existsSync(LOG) ? fs.readFileSync(LOG, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l)) : []);
-const done = new Set(runs().map((r) => [r.model, r.arm, r.name, r.rep].join()));
+const done = new Set(runs().filter((r) => (r.v || 0) === version(r.model)).map((r) => [r.model, r.arm, r.name, r.rep].join()));
 const jobs = [];
 for (let rep = 1; rep <= repeats; rep++) for (const name of outputs) for (const model of models) for (const arm of arms)
   if (!done.has([model, arm, name, rep].join())) jobs.push([model, arm, name, rep]);
@@ -204,14 +209,14 @@ fs.rmSync(dir, { recursive: true, force: true });
 if (models.length) console.log(`${jobs.length ? `stopped at the budget, ${jobs.length} conversations not run; ` : ""}about $${spent.toFixed(2)} spent this time, ${failed} failed\n`);
 
 // ---- summary: only cells where every arm of the comparison ran count -------------------
-const all = runs(), cell = (r, arm) => [r.model, arm, r.name, r.rep].join();
+const all = runs(), cell = (r, arm) => [r.model, arm, r.name, r.rep, r.v || 0].join();
 const have = new Set(all.map((r) => cell(r, r.arm)));
 const sum = (xs, f) => xs.reduce((a, x) => a + f(x), 0);
 const change = (a, b) => (a ? `${b > a ? "+" : "−"}${Math.abs((b / a - 1) * 100).toFixed(0)}%` : "n/a");
 const GROUPS = ["Claude", "OpenAI", "GreenPT", "GreenPT -honey"];
 const group = (m) => (m.startsWith("claude") ? GROUPS[0] : /^(gpt-\d|o\d)/.test(m) ? GROUPS[1] : m.includes("-honey") ? GROUPS[3] : GROUPS[2]);
 for (const arm of [...new Set(all.map((r) => r.arm))].filter((a) => a !== "raw")) {
-  const pair = all.filter((r) => (arm !== "hook" || live.includes(r.name)) && (r.arm === arm || r.arm === "raw") && have.has(cell(r, arm)) && have.has(cell(r, "raw")));
+  const pair = all.filter((r) => (arm !== "hook" || (live.includes(r.name) && (r.v || 0) === version(r.model))) && (r.arm === arm || r.arm === "raw") && have.has(cell(r, arm)) && have.has(cell(r, "raw")));
   console.log(`## ${{ old: "Old wording", proxy: "Proxy" }[arm] || "Compressed"} against raw\n\n| Model | Cells | Raw right | Compressed right | of which detail | Cost, skimmed | Cost, detail needed | Lookups (whole file) |\n|---|---:|---:|---:|---:|---:|---:|---:|`);
   const line = (label, rs) => {
     const side = (a) => rs.filter((r) => r.arm === a).flatMap((r) => r.q.map((x) => ({ ...x, right: x.right || right(x.got, x.want), usd: dollars(r.model, x) })));
@@ -225,6 +230,16 @@ for (const arm of [...new Set(all.map((r) => r.arm))].filter((a) => a !== "raw")
   console.log(line("**All**", pair) + "\n\n| Output | Cells | Raw right | Compressed right | of which detail | Cost, skimmed | Cost, detail needed | Lookups (whole file) |\n|---|---:|---:|---:|---:|---:|---:|---:|");
   for (const n of Object.keys(set)) if (pair.some((r) => r.name === n)) console.log(line(n, pair.filter((r) => r.name === n)));
   const wrong = pair.flatMap((r) => r.q.flatMap((x, i) => (x.right || right(x.got, x.want) ? [] : [`${r.model} ${r.arm} ${r.name}${i + 1} (${x.cls}): wanted ${x.want}, got ${JSON.stringify(x.got)}`])));
+  // The same comparison in tokens: everything the model read over the conversation (new,
+  // cached and written to cache alike), and everything it wrote, thinking included.
+  const read = (x) => x.fresh + x.read + x.write + (x.write1h || 0);
+  const both = (rs, f) => ["V", 0].map((cls) => change(...["raw", arm].map((a) => sum(rs.filter((r) => r.arm === a).flatMap((r) => r.q), (x) => (!cls || x.cls === cls ? f(x, rs) : 0))))).join(" / ");
+  const tokens = (label, rs) => `| ${label} | ${both(rs, read)} | ${both(rs, (x) => x.out)} | ${both(rs, (x) => x.usd)} | ${rs.some((r) => r.q.some((x) => x.wms)) ? both(rs, (x) => x.wms || 0) : ""} |`;
+  const priced = pair.map((r) => ({ ...r, q: r.q.map((x) => ({ ...x, usd: dollars(r.model, x) })) }));
+  console.log(`\nSkimmed / detail needed, against raw:\n\n| Model | Tokens read | Tokens written | Cost | Energy |\n|---|---:|---:|---:|---:|`);
+  for (const m of [...new Set(pair.map((r) => r.model))].sort((x, y) => GROUPS.indexOf(group(x)) - GROUPS.indexOf(group(y)) || x.localeCompare(y))) console.log(tokens(m, priced.filter((r) => r.model === m)));
+  for (const g of GROUPS) if (pair.some((r) => group(r.model) === g)) console.log(tokens(`**${g}**`, priced.filter((r) => group(r.model) === g)));
+  console.log(tokens("**All**", priced));
   // GreenPT returns the energy each reply took; the other providers do not.
   const wh = (a, cls, names) => sum(pair.filter((r) => r.arm === a && (!names || names.includes(r.name))).flatMap((r) => r.q), (x) => (!cls || x.cls === cls ? x.wms || 0 : 0));
   const energy = (cls, names) => change(wh("raw", cls, names), wh(arm, cls, names));

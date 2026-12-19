@@ -8,11 +8,11 @@ repo; the limits are at the end.
 
 - **Reading is 87% of a session's cost.** Command output, the part an output compressor
   works on, is 19% of that.
-- **Shorter output did not cost answers.** 1,646 of 1,668 right with Honey's compression,
-  1,603 without, across 26 models from Anthropic, OpenAI and GreenPT.
-- **It is cheaper when the agent skims** (13% overall, and cheaper on 24 of 26 models)
-  **and can cost more when it has to go back** for a row that was left out (6% more
-  overall, in a test where a quarter of the questions force that).
+- **Shorter output did not cost answers.** 1,654 of 1,676 right with Honey's compression,
+  1,608 without, across 26 models from Anthropic, OpenAI and GreenPT.
+- **It is cheaper on every model when the agent skims** (21% overall). When a quarter of
+  the questions send it back for a row that was left out it is still 8% cheaper overall,
+  though 6 of the 26 models then cost more than without compression.
 - **On real work Honey removes 1.3% of command-output tokens**, 98% of that without
   dropping a line. A proxy that drops lines removes 15.6%, and costs more than no
   compression once a second question follows.
@@ -45,7 +45,7 @@ Full tables for the three agents, with energy: [bench/session/RESULTS.md](../ben
 ## 2. Do answers stay right?
 
 <p align="center">
-  <img src="../assets/compression-models.svg" alt="Change in cost with compression on, for 26 models. Skimmed questions are cheaper on 24 models, by 3 to 45 percent. With look-ups included, 18 models cost the same as without compression or less; GPT-6.2 Sol, GPT-6.3 Astra and one DeepSeek endpoint cost about 25 percent more." width="100%">
+  <img src="../assets/compression-models.svg" alt="Change in cost with compression on, for 26 models. Skimmed questions are cheaper on every model, by 3 to 45 percent. With look-ups included, 20 models cost the same as without compression or less; five cost 1 to 7 percent more and one DeepSeek endpoint 26 percent more." width="100%">
 </p>
 
 One conversation per command output. The model runs the command, gets the raw or the
@@ -55,23 +55,31 @@ outputs, 28 questions with answers computed from the data, matched exactly; 7 of
 need a row or value the compressor took out. Honey's rules are the system prompt, prompt
 caching is on, cost is at list prices.
 
-| Models | Right, raw | Right, compressed | Cost, skimmed | Cost, detail needed |
-|---|---:|---:|---:|---:|
-| Claude (4), 3 repeats | 336/336 | 334/336 | −26% | −14% |
-| OpenAI (4), 3 repeats | 323/328 | 328/328 | −1% | +24% |
-| GreenPT (11), 2 repeats | 572/612 | 600/612 | −19% | −4% |
-| GreenPT `-honey` endpoints (7), 2 repeats | 372/392 | 384/392 | −19% | −3% |
-| **All 26** | **1,603/1,668** | **1,646/1,668** | **−13%** | **+6%** |
+| Models | Right, raw | Right, compressed | Tokens read | Tokens written | Cost |
+|---|---:|---:|---:|---:|---:|
+| Claude (4), 3 repeats | 336/336 | 334/336 | −6% / +2% | −16% / +17% | −26% / −14% |
+| OpenAI (4), 3 repeats | 328/336 | 336/336 | −10% / +1% | −51% / −1% | −18% / −8% |
+| GreenPT (11), 2 repeats | 572/612 | 600/612 | −3% / +9% | −33% / −10% | −19% / −4% |
+| GreenPT `-honey` endpoints (7), 2 repeats | 372/392 | 384/392 | −7% / +5% | −35% / −13% | −19% / −3% |
+| **All 26** | **1,608/1,676** | **1,654/1,676** | **−6% / +5%** | **−32% / −5%** | **−21% / −8%** |
 
-*Skimmed* is the 21 questions the shortened output answers by itself. *Detail needed* is
-all 28, including the look-ups.
+Each cell is *skimmed / detail needed*. Skimmed is the 21 questions the shortened output
+answers by itself; detail needed is all 28, including the look-ups. *Tokens read* is
+everything the model read over the conversation, cached or not; *tokens written* is
+everything it wrote, thinking included.
+
+The outputs themselves shrink by 53% (12,987 tokens to 6,067). A conversation shrinks
+less, because every request also carries the 3,300-token rules, the questions and the
+answers, and a look-up adds a request. Cost falls further than tokens: the tokens that go
+are the ones billed at the full or cache-write price, and models write a third less when
+the output already holds the counts.
 
 - No model lost more than one answer to compression. Most raw misses are miscounts: 30
   repeated lines counted as 28 or 34. The compressed output states the count.
 - A look-up is one more request, and every request reads the whole conversation again.
-  That is why going back costs more than the sample saved.
-- GPT-6.2 Sol and GPT-6.3 Astra gain nothing from skimming and pay about 25% more with
-  look-ups. Fable 5.2 and Opus 5.5 are cheaper either way.
+  That is why going back eats most of what the sample saved.
+- Fable 5.2, Opus 5.5 and all four OpenAI models are cheaper either way. Haiku 5.5 (+7%)
+  and one DeepSeek endpoint (+26%) cost more once they have to look things up.
 - GreenPT reports the energy of every reply. On its 18 models compression used 29% less
   on the skimmed questions and 7% less over all of them.
 
@@ -79,11 +87,11 @@ Per model, per output, every miss: [bench/hook/RESULTS.md](../bench/hook/RESULTS
 
 ## 3. What each change to the output is worth
 
-| What the hook does | Loses anything? | Right, raw | Right, compressed | Cost, skimmed | Cost, detail needed | Share of real savings |
-|---|---|---:|---:|---:|---:|---:|
-| Names each file once in grep-style output | no | 472/480 | 472/480 | −5% | −5% | 98.1% |
-| Folds repeated lines into one, with a count | the lines' timestamps and ids | 424/468 | 463/468 | −9% | +4% | 1.7% |
-| Samples a long JSON array | the rows not shown | 707/720 | 711/720 | −24% | +14% | 0.2% |
+| What the hook does | Loses anything? | Right, raw | Right, compressed | The output itself | Cost, skimmed | Cost, detail needed | Share of real savings |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Names each file once in grep-style output | no | 470/480 | 472/480 | −8 to −13% | −7% | −7% | 98.1% |
+| Folds repeated lines into one, with a count | the lines' timestamps and ids | 430/476 | 471/476 | −45 to −87% | −16% | −5% | 1.7% |
+| Samples a long JSON array | the rows not shown | 708/720 | 711/720 | −74 to −83% | −36% | −10% | 0.2% |
 
 The last column is from replaying the compressor over 141,845 real command outputs
 (66.6M tokens): it shortens 3.7% of them and removes 1.3% of all command-output tokens.
@@ -102,6 +110,13 @@ and the note in the output says where.
   even when no dropped row was needed. Sampling now starts at 5,000 characters, and that
   array is out of the tables above.
 
+And one thing it changed in the test. GPT-6.2 Sol and GPT-6.3 Astra first looked 25%
+dearer with compression. The test sent the rules in the Responses API's `instructions`
+field, and those two models never cache that field (GPT-6.1 Terra and GPT-6 Luna do), so
+they paid 3,300 tokens in full on every request and nothing else could show. Sent as the
+first message the rules are cached, and both models save like the others. If you call
+those models yourself, check what your requests report as cached.
+
 ## 5. Against a proxy that drops lines
 
 Caveman 5.1.0 shortens tool results in a local proxy and picks the lines to keep with the
@@ -114,7 +129,9 @@ user's question. Its release binaries were run as they ship, default settings.
 | Caveman proxy | 15.6% | 15.8% | 752 | −8% | +38% |
 
 Offline: every tenth recorded command output, 14,205 outputs. Live: 8 outputs and 32
-questions on the Claude and OpenAI models, 3 repeats, before the size threshold moved.
+questions on the Claude and OpenAI models, 3 repeats, before the size threshold moved and
+with the rules still in `instructions`, so two of the eight models paid them uncached in
+all three rows.
 
 The proxy removes eleven times as many tokens, and removing tokens is not the same as
 saving money: every follow-up question about output it trimmed for another question costs
@@ -163,7 +180,7 @@ context, outputs shortened, and how many were read back.
 | Where a session's tokens go | `node bench/session/replay.mjs` | your own sessions; local, nothing uploaded |
 | Savings on real command output | `node bench/hook/replay.mjs` | your own sessions; local |
 | Tables of section 2 and 3 | `node bench/hook/api.mjs` | nothing: reads `bench/hook/api-runs.jsonl` |
-| Run the models again | `node bench/hook/api.mjs <models> <repeats> <max dollars>` | API keys; about $22 for all 26 |
+| Run the models again | `node bench/hook/api.mjs <models> <repeats> <max dollars>` | API keys; about $15 for all 26 |
 | Proxy comparison, offline | `node bench/hook/vs-proxy.mjs 10` | the proxy running locally |
 | The two figures | `node bench/charts.mjs` | nothing: reads the result tables |
 
@@ -183,4 +200,5 @@ Prices are in `bench/pricing.json`. The compressor is `hooks/shrink.js`, 139 lin
 - Per-model cost moves by several points between repeats. Read the group rows first.
 - Codex ignores the hook for models it runs in "code mode" (OpenAI's current ones), so
   the OpenAI figures apply to OpenCode and the API, not to Codex.
-- The proxy comparison covers Claude and OpenAI models and short conversations.
+- The proxy comparison covers Claude and OpenAI models and short conversations, and has
+  not been run again since the two changes named under its table.

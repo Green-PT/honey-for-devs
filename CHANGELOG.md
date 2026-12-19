@@ -78,6 +78,10 @@ tagged on `main`.
   first. `--remove` keeps a default model picked since, and commented configs are backed up
   on every rewrite.
 
+- Compression benchmark: OpenAI models get the rules as the first message instead of in
+  `instructions`. GPT-6.2 Sol and GPT-6.3 Astra never cache that field, so they paid the
+  rules in full on every request and looked 25% dearer with compression than they are.
+
 ### Removed
 - `hooks/eco-models.json`, `scripts/eco_report.py`, `scripts/build-eco-models.py`.
 

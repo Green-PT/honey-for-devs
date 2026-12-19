@@ -69,9 +69,10 @@ Reading is 87% of a session's cost. Honey shortens command output before it ente
 context, automatically, in Claude Code, Codex and OpenCode. Measured on 1,754 real
 sessions and 26 models from Anthropic, OpenAI and GreenPT:
 
-- **Answers stay right:** 1,646 of 1,668 with compression, 1,603 without.
-- **Cheaper when the agent skims:** −13% overall, cheaper on 24 of 26 models. In a test
-  where a quarter of the questions force it to go back for a dropped row: +6%.
+- **Answers stay right:** 1,654 of 1,676 with compression, 1,608 without.
+- **Cheaper on every model when the agent skims:** −21% overall. In a test where a
+  quarter of the questions force it to go back for a dropped row: −8%, cheaper or equal
+  on 20 of 26 models.
 - **1.3% of command-output tokens removed on real work**, 98% of that without dropping a
   line. Command output is 19% of what a session reads, so the larger costs are
   elsewhere: `honey doctor` shows what your own setup carries on every request.
