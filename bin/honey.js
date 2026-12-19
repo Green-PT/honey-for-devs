@@ -2,7 +2,8 @@
 // honey — run coding agents on the GreenPT models your API key (coding plan) includes.
 //
 //   honey login                      save your GreenPT API key (prompted, or piped on stdin)
-//   honey logout                     forget the saved key
+//   honey use <coding|payg>          switch to your coding plan or pay-as-you-go key
+//   honey logout [coding|payg]       forget one key, or all
 //   honey check [--json]             coding plan or pay-as-you-go? (key on stdin, else the saved one)
 //   honey models                     list models your key can use
 //   honey launch claude [args…]      run Claude Code on GreenPT
@@ -29,6 +30,9 @@ const SETUP = require("./greenpt-setup");
 const CONFIG = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "honey", "greenpt.json");
 const BASE = DEFAULT_BASE;
 
+const fail = (msg) => {
+  throw new Error(msg);
+};
 const die = (msg) => {
   console.error("honey: " + msg);
   process.exit(1);
@@ -49,38 +53,45 @@ function save(cfg) {
   if (cfg.key) SETUP.writeKeyFile(cfg.key); // apps set up by `honey setup` read this file
 }
 
-async function listModels(key) {
-  const r = await fetch(BASE + "/models", { headers: { authorization: `Bearer ${key}` } }).catch((e) => die(`cannot reach ${BASE}: ${e.message}`));
-  if (r.status === 401 || r.status === 403) die("GreenPT rejected the API key — run `honey login` again");
-  if (!r.ok) die(`GreenPT /models returned ${r.status}`);
-  return (await r.json()).data.map((m) => m.id);
-}
+// What agents get: the coding families, whatever else a key can use.
+// shortcut: by name; revisit if GreenPT's /models starts reporting capabilities.
+// Plain models before their compressed variants, newest first: the first is the default,
+// and Claude has room for eleven.
+const FAMILIES = ["deepseek", "glm", "kimi"];
+const family = (id) => FAMILIES.findIndex((f) => id.toLowerCase().startsWith(f));
+const variant = (id) => /-(honey|caveman|ponytail)\b/.test(id);
+const chatModels = (ids) =>
+  ids
+    .filter((id) => family(id) >= 0 && !/embed|rerank|ocr/i.test(id))
+    .sort((a, b) => variant(a) - variant(b) || family(a) - family(b) || b.localeCompare(a, "en", { numeric: true }));
 
-// shortcut: name-based; embedding/rerank/speech models can't drive an agent.
-// Revisit if GreenPT's /models starts reporting capabilities.
-const NOT_CHAT = /bge|embed|rerank|whisper|tts|guard/i;
-const defaultModel = (models) => models.find((m) => !NOT_CHAT.test(m)) || models[0];
+async function listModels(key) {
+  const r = await fetch(BASE + "/models", { headers: { authorization: `Bearer ${key}` } }).catch((e) => fail(`cannot reach ${BASE}: ${e.message}`));
+  if (r.status === 401 || r.status === 403) fail("GreenPT rejected the API key — run `honey login` again");
+  if (!r.ok) fail(`GreenPT /models returned ${r.status}`);
+  const models = chatModels((await r.json()).data.map((m) => m.id));
+  if (!models.length) fail("this key has no GLM, DeepSeek or Kimi models");
+  return models; // the first is the default
+}
 
 // Pay-as-you-go completions carry an `x-credits-remaining` header; coding-plan
 // completions don't (verified on both key types, 2026-12). One 1-token request
 // tells them apart; /v1/models answers identically for both.
 async function keyInfo(key) {
   const models = await listModels(key);
-  if (!models.length) die("your key has no models available");
   const r = await fetch(BASE + "/chat/completions", {
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({ model: defaultModel(models), max_tokens: 1, messages: [{ role: "user", content: "hi" }] }),
-  }).catch((e) => die(`cannot reach ${BASE}: ${e.message}`));
+    body: JSON.stringify({ model: models[0], max_tokens: 1, messages: [{ role: "user", content: "hi" }] }),
+  }).catch((e) => fail(`cannot reach ${BASE}: ${e.message}`));
   const credits = r.headers.get("x-credits-remaining");
   // A plan's weekly energy budget: headers on every answer, and in the 402 once it is used up.
   const refusal = (r.status === 402 && (await r.json().catch(() => ({}))).error) || {};
   const field = (name, key) => r.headers.get(`x-energy-budget-${name}`) ?? refusal[key] ?? null;
   const [used, limit] = [field("used-wh", "usedWh"), field("limit-wh", "limitWh")];
   const budget = used !== null && limit > 0 ? { usedWh: Number(used), limitWh: Number(limit), resetsAt: field("resets-at", "resetsAt") } : null;
-  if (!r.ok && credits === null && !budget) die(`GreenPT /chat/completions returned ${r.status}`);
-  const chat = models.filter((m) => !NOT_CHAT.test(m)); // what apps get; embeddings can't drive an agent
-  const base = { models: chat, default: defaultModel(models) };
+  if (!r.ok && credits === null && !budget) fail(`GreenPT /chat/completions returned ${r.status}`);
+  const base = { models, default: models[0] };
   return credits === null ? { plan: "coding", credits: null, budget, ...base } : { plan: "payg", credits: Number(credits), ...base };
 }
 
@@ -118,9 +129,8 @@ const setupApp = (target, info, state) => ({
 
 async function pickModel(key, flag) {
   const models = await listModels(key);
-  if (!models.length) die("your key has no models available");
-  if (flag && !models.includes(flag)) die(`model "${flag}" not available. Options: ${models.join(", ")}`);
-  return { model: flag || defaultModel(models), models };
+  if (flag && !models.includes(flag)) fail(`model "${flag}" not available. Options: ${models.join(", ")}`);
+  return { model: flag || models[0], models };
 }
 
 function startProxy(opts, port = 0) {
@@ -191,6 +201,36 @@ function codexCatalog(bin, models, file) {
 // `run` gives one launch its GreenPT settings as env and arguments, so the user's own
 // config is never edited. Both agents do save a model picked with /model as the default
 // for every session: `model`, `keep` and `put` read that file so launch can undo it.
+// One key per kind can be saved, in `keys`; `key` is the one in use.
+const KINDS = { coding: "coding plan", payg: "pay-as-you-go" };
+
+// Older versions saved one key without its kind.
+async function savedKeys(cfg, adding) {
+  if (cfg.keys || !cfg.key) return { ...cfg.keys };
+  try {
+    return { [(await keyInfo(cfg.key)).plan]: cfg.key };
+  } catch (e) {
+    return /rejected/.test(e.message) ? {} : { [adding === "coding" ? "payg" : "coding"]: cfg.key };
+  }
+}
+
+// Makes `key` the one in use: set-up apps get its models, running sessions pick it up.
+function activate(cfg, key, info) {
+  cfg.key = key;
+  const updated = [];
+  for (const [app, target] of Object.entries(SETUP.APPS)) {
+    if (!target.active(cfg.restore)) continue;
+    try {
+      setupApp(target, info, cfg.restore);
+      updated.push(app);
+    } catch (e) {
+      console.error(`honey: ${app} keeps its old model list: ${e.message}`);
+    }
+  }
+  save(cfg);
+  if (updated.length) console.log(`Updated: ${updated.join(", ")}.`);
+}
+
 const AGENTS = {
   claude: {
     bins: ["claude"],
@@ -340,9 +380,10 @@ const readObject = (f) => JSON.parse(readText(f) || "{}");
 const writeObject = (f, o) => fs.writeFileSync(f, JSON.stringify(o, null, 2) + "\n", { mode: 0o600 });
 
 // Claude accepts only its own model names, so each GreenPT model takes one as its id and
-// shows its real name as the label. These names all offer reasoning levels but the last.
-// shortcut: six slots; add names if a key ever has more chat models.
-const CLAUDE_SLOTS = [["claude-opus-5", "opus"], ["claude-sonnet-5", "sonnet"], ["claude-fable-5", "fable"], ["claude-opus-4-8", "opus"], ["claude-sonnet-4-6", "sonnet"], ["claude-haiku-4-5-20251001", "haiku"]];
+// shows its real name as the label. All of these offer reasoning levels; the oldest names
+// come first, since one a user's Claude doesn't know makes it refuse the whole list.
+// shortcut: eleven slots, the rest are left out; add names if a key has more models.
+const CLAUDE_SLOTS = ["opus-5", "sonnet-5", "fable-5", "opus-4-8", "sonnet-4-6", "opus-4-7", "opus-4-6", "fable-5-1", "opus-5-5", "sonnet-5-5", "fable-5-2"].map((n) => ["claude-" + n, n.split("-")[0]]);
 const claudeSlots = (models) => models.slice(0, CLAUDE_SLOTS.length).map((id, i) => ({ id, name: CLAUDE_SLOTS[i][0], tier: CLAUDE_SLOTS[i][1], first: CLAUDE_SLOTS.findIndex((s) => s[1] === CLAUDE_SLOTS[i][1]) === i }));
 
 function claudeBegin({ url, token, slots }) {
@@ -407,33 +448,48 @@ async function main() {
     const key = await readKey();
     if (!key) die("no key given");
     const info = await keyInfo(key);
-    const cfg = { restore: {}, ...load(), key };
-    const updated = [];
-    for (const [app, target] of Object.entries(SETUP.APPS)) {
-      if (!target.active(cfg.restore)) continue;
-      try {
-        setupApp(target, info, cfg.restore); // a new key can have other models
-        updated.push(app);
-      } catch (e) {
-        console.error(`honey: ${app} keeps its old model list: ${e.message}`);
-      }
-    }
-    save(cfg);
+    const cfg = { restore: {}, ...load() };
+    cfg.keys = { ...(await savedKeys(cfg, info.plan)), [info.plan]: key };
     console.log(`${describe(info)}. Saved to ${CONFIG}.\nModels: ${info.models.join(", ")}`);
-    if (updated.length) console.log(`Updated: ${updated.join(", ")}.`);
+    activate(cfg, key, info);
+  } else if (cmd === "use") {
+    const kind = argv.shift();
+    if (!KINDS[kind]) die("usage: honey use <coding|payg>");
+    const cfg = { restore: {}, ...load() };
+    cfg.keys = await savedKeys(cfg);
+    const key = cfg.keys[kind];
+    if (!key) die(`no ${KINDS[kind]} key saved — run \`honey login\``);
+    const info = await keyInfo(key);
+    activate(cfg, key, info);
+    console.log(`Using your ${KINDS[kind]} key. ${describe(info)}.`);
   } else if (cmd === "check") {
     const info = await keyInfo(process.stdin.isTTY ? apiKey() : await readKey());
     console.log(argv.includes("--json") ? JSON.stringify(info) : describe(info));
   } else if (cmd === "logout") {
+    const kind = argv.shift();
+    if (kind) {
+      if (!KINDS[kind]) die("usage: honey logout [coding|payg]");
+      const cfg = { restore: {}, ...load() };
+      cfg.keys = await savedKeys(cfg);
+      const gone = cfg.keys[kind];
+      if (!gone) die(`no ${KINDS[kind]} key saved`);
+      delete cfg.keys[kind];
+      const [left] = Object.values(cfg.keys);
+      if (left) {
+        if (cfg.key === gone) activate(cfg, left, await keyInfo(left));
+        else save(cfg);
+        return console.log(`Removed your ${KINDS[kind]} key.`);
+      }
+    }
     // Set-up apps read the key file, so undo their setup before deleting it.
-    const { key, ...rest } = load();
+    const { key, keys, ...rest } = load();
     const state = (rest.restore ||= {});
     const removed = [];
     for (const [app, target] of Object.entries(SETUP.APPS)) {
       try {
         if (!target.remove({ state }).unchanged) removed.push(app);
       } catch (e) {
-        save({ ...rest, ...(key && { key }) });
+        save({ ...rest, ...(key && { key }), ...(keys && { keys }) });
         die(`could not undo the ${app} setup, so the key was kept: ${e.message}`);
       }
     }
@@ -443,7 +499,7 @@ async function main() {
     if (removed.length) console.log(`GreenPT removed from: ${removed.join(", ")}.`);
   } else if (cmd === "models") {
     const models = await listModels(apiKey());
-    for (const m of models) console.log((m === defaultModel(models) ? "* " : "  ") + m);
+    for (const m of models) console.log((m === models[0] ? "* " : "  ") + m);
   } else if (cmd === "launch") {
     const agent = argv.shift();
     if (!AGENTS[agent]) die(`usage: honey launch <${Object.keys(AGENTS).join("|")}> [--model id] [args…]`);
@@ -453,7 +509,7 @@ async function main() {
     const token = crypto.randomBytes(24).toString("hex");
     const server = await startProxy({ key, token, model, models, base: BASE });
     const url = `http://127.0.0.1:${server.address().port}`;
-    const { env, args, clean } = AGENTS[agent].run(url, token, model, models.filter((m) => !NOT_CHAT.test(m)), bin);
+    const { env, args, clean } = AGENTS[agent].run(url, token, model, models, bin);
     const restore = keepModel(agent, models);
     process.on("exit", () => {
       restore();
@@ -474,11 +530,18 @@ async function main() {
     if (!AGENTS[agent]) die("usage: honey session <claude|codex>");
     const key = apiKey();
     const { model, models } = await pickModel(key, flag("--model"));
-    const chat = [model, ...models.filter((m) => m !== model && !NOT_CHAT.test(m))]; // the first is the default
+    const chat = [model, ...models.filter((m) => m !== model)]; // the first is the default
     const slots = claudeSlots(chat);
     const token = crypto.randomBytes(24).toString("hex");
     const aliases = agent === "claude" ? Object.fromEntries(slots.map((s) => [s.name, s.id])) : {};
-    const server = await startProxy({ key, token, model, models, aliases, base: BASE });
+    // Follows `honey use`: the next request is on the key in use, and on its default
+    // model when it doesn't have the one the agent asks for.
+    const now = { key, token, model, models, aliases, base: BASE };
+    const server = await startProxy(async () => {
+      const saved = !process.env.GREENPT_API_KEY && load().key;
+      if (saved && saved !== now.key) Object.assign(now, await pickModel(saved), { key: saved });
+      return now;
+    });
     const url = `http://127.0.0.1:${server.address().port}`;
     process.on("exit", () => (agent === "claude" ? claudeEnd(url) : codexEnd(token)));
     for (const sig of ["SIGHUP", "SIGTERM", "SIGINT"]) process.on(sig, () => process.exit(0));
@@ -532,7 +595,7 @@ async function main() {
     console.log(`  Anthropic API:  ANTHROPIC_BASE_URL=${url}  ANTHROPIC_AUTH_TOKEN=${token}`);
     console.log(`  Responses API:  base_url=${url}/v1  api key=${token}`);
   } else {
-    console.log(fs.readFileSync(__filename, "utf8").split("\n").slice(1, 18).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+    console.log(fs.readFileSync(__filename, "utf8").split("\n").slice(1, 19).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
     process.exit(cmd && cmd !== "help" && cmd !== "--help" ? 1 : 0);
   }
 }

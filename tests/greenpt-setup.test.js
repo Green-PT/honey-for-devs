@@ -123,7 +123,7 @@ test('login refreshes set-up apps, logout undoes them before deleting the key', 
   const http = require('http');
   const { execFile } = require('child_process');
   const server = http.createServer((req, res) => {
-    const models = req.headers.authorization === 'Bearer k1' ? ['m1'] : ['m2', 'm3'];
+    const models = req.headers.authorization === 'Bearer k1' ? ['glm-1'] : ['glm-2', 'glm-3'];
     res.end(JSON.stringify(req.method === 'GET' ? { data: models.map((id) => ({ id })) } : {}));
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -139,9 +139,9 @@ test('login refreshes set-up apps, logout undoes them before deleting the key', 
   write(file, '{"model":"a/b"}');
   await honey(['login'], 'k1');
   await honey(['setup', 'opencode']);
-  assert.deepEqual(read(file).provider.greenpt.whitelist, ['m1']);
+  assert.deepEqual(read(file).provider.greenpt.whitelist, ['glm-1']);
   assert.match((await honey(['login'], 'k2')).out, /Updated: opencode/);
-  assert.deepEqual([read(file).provider.greenpt.whitelist, read(file).model], [['m2', 'm3'], 'greenpt/m2']);
+  assert.deepEqual([read(file).provider.greenpt.whitelist, read(file).model], [['glm-3', 'glm-2'], 'greenpt/glm-3']);
   const good = fs.readFileSync(file);
   write(file, '{broken');
   assert.equal((await honey(['logout'])).code, 1);

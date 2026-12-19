@@ -103,8 +103,12 @@ honey launch codex
 
 `honey login` checks the key and stores it in `~/.config/honey/greenpt.json`
 (mode 600). It tells a coding plan (flat rate) from a pay-as-you-go key (credits);
-`honey check --json` prints that for scripts and the Mac app. Every app gets all of the key's
-models; there is no model to pick.
+`honey check --json` prints that for scripts and the Mac app. Every app gets the key's
+GLM, DeepSeek and Kimi models; there is no model to pick.
+
+One key of each kind can be saved. The last one you log in with is in use;
+`honey use coding` and `honey use payg` switch, also for an agent that is already
+running from the Mac app. `honey logout payg` forgets one of them, `honey logout` both.
 
 `honey setup opencode`, `honey setup pi` and `honey setup terminal` point those
 apps at GreenPT: they reference Honey's key file (never a copy of the key), back up

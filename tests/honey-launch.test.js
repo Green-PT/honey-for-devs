@@ -26,7 +26,7 @@ if (E.FAKE_WAIT) { console.log('ready'); setInterval(() => {}, 1e3); }
 `;
 
 async function setup(t) {
-  const server = http.createServer((q, r) => r.end(JSON.stringify({ data: (process.env.FAKE_MODELS || 'm1,m1-honey,bge-embed').split(',').map((id) => ({ id })) })));
+  const server = http.createServer((q, r) => r.end(JSON.stringify({ data: (process.env.FAKE_MODELS || 'glm1,glm1-honey,bge-embed').split(',').map((id) => ({ id })) })));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const h = fs.mkdtempSync(path.join(os.tmpdir(), 'honey-launch-'));
   t.after(() => { server.close(); fs.rmSync(h, { recursive: true, force: true }); });
@@ -49,13 +49,13 @@ test('codex gets the GreenPT models, and its own model back afterwards', async (
   const { h, launch, log } = await setup(t);
   const file = path.join(h, 'config.toml');
   const mine = 'model = "gpt-x"\nmodel_reasoning_effort = "high"\nnotify = ["a"]\n\n[profiles.p]\nmodel = "other"\n';
-  const picked = 'model = "m1-honey"\nnotify = ["a"]\n\n[profiles.p]\nmodel = "other"\n\n[projects."/x"]\ntrust_level = "trusted"\n';
+  const picked = 'model = "glm1-honey"\nnotify = ["a"]\n\n[profiles.p]\nmodel = "other"\n\n[projects."/x"]\ntrust_level = "trusted"\n';
   fs.writeFileSync(file, mine);
   const r = await launch('codex', { FAKE_WRITE: picked, FAKE_FILE: file });
   assert.equal(r.code, 0, r.out);
   const { a, models, cat } = log();
-  assert.deepEqual(a.slice(-3), ['-m', 'm1', 'arg']);
-  assert.deepEqual(models.map((m) => m.slug), ['m1', 'm1-honey']);
+  assert.deepEqual(a.slice(-3), ['-m', 'glm1', 'arg']);
+  assert.deepEqual(models.map((m) => m.slug), ['glm1', 'glm1-honey']);
   assert.deepEqual([models[0].context_window, models[0].supported_reasoning_levels.map((l) => l.effort), models[0].model_messages], [9, ['none', 'low', 'medium', 'high'], null]);
   assert.equal(models[0].base_instructions, 'You are Codex, an agent. Go.');
   assert.ok(!fs.existsSync(cat), 'the temporary model list is gone');
@@ -78,11 +78,11 @@ for (const signal of ['SIGHUP', 'SIGTERM']) {
     const { h, launch, log } = await setup(t);
     const file = path.join(h, 'settings.json');
     fs.writeFileSync(file, '{"model":"opus","env":{"A":"1"}}');
-    await launch('claude', { FAKE_WRITE: '{"model":"m1-honey","env":{"A":"2"}}', FAKE_FILE: file, FAKE_WAIT: '1' }, signal);
+    await launch('claude', { FAKE_WRITE: '{"model":"glm1-honey","env":{"A":"2"}}', FAKE_FILE: file, FAKE_WAIT: '1' }, signal);
     const { a, base } = log();
     assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
     const { modelPicker } = JSON.parse(a[a.indexOf('--settings') + 1]);
-    assert.deepEqual([modelPicker.replaceBuiltInOptions, modelPicker.options.map((o) => o.model)], [true, ['m1', 'm1-honey']]);
+    assert.deepEqual([modelPicker.replaceBuiltInOptions, modelPicker.options.map((o) => o.model)], [true, ['glm1', 'glm1-honey']]);
     assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { model: 'opus', env: { A: '2' } });
   });
 }
@@ -92,7 +92,7 @@ test('a launch that was killed outright is undone by the next one', async (t) =>
   const file = path.join(h, 'settings.json');
   fs.writeFileSync(file, '{"model":"opus"}');
   await launch('claude');
-  fs.writeFileSync(file, '{"model":"m1"}'); // what a kill -9 leaves behind
+  fs.writeFileSync(file, '{"model":"glm1"}'); // what a kill -9 leaves behind
   await launch('claude');
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8')).model, 'opus');
 });
@@ -100,7 +100,7 @@ test('a launch that was killed outright is undone by the next one', async (t) =>
 test('no model of their own before: none afterwards', async (t) => {
   const { h, launch } = await setup(t);
   const file = path.join(h, 'settings.json');
-  await launch('claude', { FAKE_WRITE: '{"model":"m1","x":1}', FAKE_FILE: file });
+  await launch('claude', { FAKE_WRITE: '{"model":"glm1","x":1}', FAKE_FILE: file });
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { x: 1 });
 });
 
@@ -128,18 +128,18 @@ test('session: the Codex app is on GreenPT until stdin closes, then exactly as b
   const file = path.join(h, 'config.toml');
   fs.writeFileSync(file, MINE, { mode: 0o600 });
   const { p, ready, ended } = await session(t, h, env);
-  assert.deepEqual([ready.ready, ready.model], ['codex', 'm1']);
+  assert.deepEqual([ready.ready, ready.model], ['codex', 'glm1']);
   const on = fs.readFileSync(file, 'utf8');
-  assert.match(on, /^model = "m1"\nmodel_provider = "greenpt"\nmodel_catalog_json = "/);
+  assert.match(on, /^model = "glm1"\nmodel_provider = "greenpt"\nmodel_catalog_json = "/);
   assert.equal(on.match(/\[model_providers\.greenpt\]/g).length, 1);
   assert.doesNotMatch(on, /gpt-x|"mine"/);
   // What the app writes meanwhile: another GreenPT model, and something of its own.
-  fs.writeFileSync(file, on.replace('model = "m1"', 'model = "m1-honey"\nmodel_reasoning_effort = "none"').replace('a = 1', 'a = 1\nseen = true'));
+  fs.writeFileSync(file, on.replace('model = "glm1"', 'model = "glm1-honey"\nmodel_reasoning_effort = "none"').replace('a = 1', 'a = 1\nseen = true'));
   p.stdin.end();
   await ended;
   const off = fs.readFileSync(file, 'utf8');
   for (const part of ['model = "gpt-x"\nmodel_reasoning_effort = "high"\n', 'notify = ["a"]', '[profiles.p]\nmodel = "other"', '[model_providers.greenpt]\nname = "mine"\nbase_url = "x"', 'a = 1\nseen = true']) assert.ok(off.includes(part), part + '\n---\n' + off);
-  assert.doesNotMatch(off, /m1|model_catalog_json|bearer/);
+  assert.doesNotMatch(off, /glm1|model_catalog_json|bearer/);
   assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });
 
@@ -200,7 +200,7 @@ for (const [name, mine] of [['with a gateway of their own', { mode: '3p', meta: 
     const { appliedId } = read('configLibrary/_meta.json');
     const entry = read(`configLibrary/${appliedId}.json`);
     assert.equal(read('claude_desktop_config.json').deploymentMode, '3p');
-    assert.deepEqual(entry.inferenceModels.map((m) => [m.name, m.labelOverride, m.isFamilyDefault]), [['claude-opus-5', 'm1', true], ['claude-sonnet-5', 'm1-honey', true]]);
+    assert.deepEqual(entry.inferenceModels.map((m) => [m.name, m.labelOverride, m.isFamilyDefault]), [['claude-opus-5', 'glm1', true], ['claude-sonnet-5', 'glm1-honey', true]]);
 
     // The app saves the key back encrypted.
     fs.writeFileSync(path.join(dir, `configLibrary/${appliedId}.json`), JSON.stringify({ ...entry, inferenceGatewayApiKey: 'djEwencrypted' }));
@@ -222,14 +222,14 @@ for (const [name, mine] of [['with a gateway of their own', { mode: '3p', meta: 
 }
 
 test('each model offers the reasoning levels it takes; the ChatGPT app gets max under the name it shows', async (t) => {
-  process.env.FAKE_MODELS = 'deepseek-v4.1-flash-1214,gpt-oss-120b';
+  process.env.FAKE_MODELS = 'deepseek-v4.1-flash-1214,kimi-k3';
   t.after(() => delete process.env.FAKE_MODELS);
   const { h, env, launch, log } = await setup(t);
   const levels = (models) => models.map((m) => m.supported_reasoning_levels.map((l) => l.effort).join(' '));
   await launch('codex');
-  assert.deepEqual(levels(log().models), ['none low medium high xhigh max', 'low medium high']);
+  assert.deepEqual(levels(log().models), ['none low medium high xhigh max', 'none low medium high']);
   const { p, ended } = await session(t, h, env);
-  assert.deepEqual(levels(JSON.parse(fs.readFileSync(path.join(h, '.config/honey/codex-models.json'), 'utf8')).models), ['none low medium high xhigh ultra', 'low medium high']);
+  assert.deepEqual(levels(JSON.parse(fs.readFileSync(path.join(h, '.config/honey/codex-models.json'), 'utf8')).models), ['none low medium high xhigh ultra', 'none low medium high']);
   p.stdin.end();
   await ended;
 });

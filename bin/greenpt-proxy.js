@@ -324,13 +324,20 @@ async function toResponses(evs, model, write, custom) {
 
 const digest = (s) => crypto.createHash("sha256").update(String(s)).digest();
 
-function createProxy({ key, token, model, models = [], aliases = {}, base = DEFAULT_BASE }) {
-  const known = new Set(models);
+// Takes its options, or a function that returns them: the key can change while it runs.
+function createProxy(options) {
   return http.createServer(async (req, res) => {
     const json = (status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
+    let opts;
+    try {
+      opts = typeof options === "function" ? await options() : options;
+    } catch (e) {
+      return json(502, { error: { type: "upstream_error", message: e.message } });
+    }
+    const { key, token, model, models = [], aliases = {}, base = DEFAULT_BASE } = opts;
     const got = req.headers["x-api-key"] || (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
     if (!crypto.timingSafeEqual(digest(got), digest(token))) return json(401, { error: { type: "authentication_error", message: "invalid local token" } });
 
@@ -357,7 +364,8 @@ function createProxy({ key, token, model, models = [], aliases = {}, base = DEFA
     // shortcut: ~4 chars/token estimate; GreenPT has no token-count endpoint.
     if (route === "count") return json(200, { input_tokens: Math.ceil(JSON.stringify(body).length / 4) });
 
-    const use = aliases[body.model] || (known.has(body.model) ? body.model : model);
+    const wanted = aliases[body.model] || body.model;
+    const use = models.includes(wanted) ? wanted : model;
     const { chat, custom } = route === "anthropic" ? { chat: fromAnthropic(body) } : fromResponses(body);
     const abort = new AbortController();
     res.on("close", () => abort.abort());

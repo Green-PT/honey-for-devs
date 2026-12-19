@@ -11,7 +11,7 @@ const WEEK = { 'x-energy-budget-used-wh': '61.33', 'x-energy-budget-limit-wh': '
 
 async function check(t, status, headers, body = {}) {
   const server = http.createServer((q, r) => {
-    if (q.method === 'GET') return r.end('{"data":[{"id":"m1"}]}');
+    if (q.method === 'GET') return r.end('{"data":[{"id":"glm-1"}]}');
     r.writeHead(status, headers);
     r.end(JSON.stringify(body));
   });
