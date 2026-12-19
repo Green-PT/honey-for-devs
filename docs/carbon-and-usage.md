@@ -60,7 +60,9 @@ node scripts/eco-session.js        # newest session, or --transcript PATH
 [tokscale](https://github.com/junhoyeo/tokscale)) reads the session data your
 coding agents already write to disk and reports **actual token usage** —
 tokens, approximate USD, CO₂e and water — per app and model. Zero dependencies,
-no network, nothing leaves your machine.
+no network, nothing leaves your machine. For what each request carries before you type
+(system prompt, tool definitions, MCP servers) and what that costs, run `honey doctor`;
+every command is in [cli.md](cli.md).
 
 | App | Source |
 |---|---|

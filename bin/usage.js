@@ -428,7 +428,9 @@ cache and output tokens all count, global-average grid and water.
 --savings reports modeled Honey savings, only for Claude Code sessions the
 SessionStart hook recorded in $CLAUDE_CONFIG_DIR/.honey-usage-ledger.jsonl
 (so only since Honey was installed), and only for models with a committed
-bench stamp. Combines with --json/--since/--until/--today, not --client/--daily.`;
+bench stamp. It also reports what output compression measurably kept out of
+context, net of read-backs, from .honey-compress-ledger.jsonl.
+Combines with --json/--since/--until/--today, not --client/--daily.`;
 
 const APPS = ["claude", "codex", "opencode"];
 

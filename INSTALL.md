@@ -149,6 +149,7 @@ Pass flags through the pipe with `bash -s --`, e.g.
 | `--minimal` | Plugin/extension installs only; skip the statusline wiring |
 | `--only <id>` | Restrict to one agent (repeatable). IDs: `claude`, `codex`, `omp`, `copilot`, `gemini`, `cursor`, `windsurf`, `cline`, `copilot-editor`, `opencode`, `openclaw`, `hermes`, `kilo`, `kiro`, `agents` |
 | `--with-init` | Also drop editor rule files into the **current directory** |
+| `--hooks` | Only (re)wire the output compressor of Codex and OpenCode |
 | `--dry-run` | Print every action without writing anything (works inside the wizard too) |
 | `--list` | Show the agent matrix and what's detected |
 | `--uninstall` | Remove Honey from detected agents |
