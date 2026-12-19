@@ -41,7 +41,7 @@
   "devDependencies": {
     "@anthropic-ai/tokenizer": "^0.0.4",
     "@toon-format/toon": "^2.3.1",
-    "gpt-tokenizer": "^3.4.0",
+    "gpt-tokenizer": "^4.1.2",
     "pxpipe-proxy": "^0.8.0"
   }
 }
