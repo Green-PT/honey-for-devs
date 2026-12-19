@@ -1,0 +1,65 @@
+// Honey README figures. The dark panel and the green are the banner's, from the
+// GreenPT Code design system (honey-for-mac/design).
+export colors = tokens {
+  panel: rgb(8.6275%, 14.1176%, 10.98%),
+  raised: rgb(10.5882%, 17.25%, 13.33%),
+  well: rgb(5.88%, 10.1961%, 7.84%),
+  line: rgb(17.25%, 22.7451%, 18.82%),
+  line-soft: rgb(13.33%, 19.2157%, 15.6863%),
+  ink: rgb(94.1176%, 95.29%, 93.33%),
+  body: rgb(78.82%, 81.5686%, 78.0392%),
+  muted: rgb(66.6667%, 69.0196%, 65.098%),
+  faint: rgb(48.6275%, 52.94%, 49.41%),
+  primary: rgb(23.1373%, 78.82%, 44.31%),
+  primary-soft: rgb(23.1373%, 78.82%, 44.31%, 14.1176%),
+  primary-line: rgb(23.1373%, 78.82%, 44.31%, 45%),
+  on-primary: rgb(5.88%, 16.47%, 10.98%),
+  violet: rgb(59.6078%, 52.94%, 93.7255%),
+  glow: rgb(23.1373%, 78.82%, 44.31%, 18.82%),
+  clear: rgb(23.1373%, 78.82%, 44.31%, 0%)
+}
+
+export fonts = tokens {
+  display: "Inter Tight",
+  ui: "Inter Tight",
+  mono: "Geist Mono"
+}
+
+export weights = tokens {
+  regular: "Regular",
+  medium: "Medium",
+  strong: "SemiBold"
+}
+
+export size = tokens {
+  display: 40,
+  h2: 17,
+  lead: 15,
+  body: 13.5,
+  small: 12.5,
+  label: 10.5,
+  stat: 30,
+  code: 11.5
+}
+
+export tracking = tokens {
+  display: -0.03,
+  h2: -0.01,
+  body: 0,
+  label: 0.08,
+  mono: 0
+}
+
+export leading = tokens {
+  display: 1.04,
+  body: 1.5,
+  code: 1.6
+}
+
+export radius = tokens {
+  panel: 16,
+  card: 12,
+  inner: 8,
+  chip: 6,
+  pill: 999
+}

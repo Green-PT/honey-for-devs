@@ -43,6 +43,10 @@ tagged on `main`.
 - [docs/compression-benchmark.md](docs/compression-benchmark.md): the compression
   results on real sessions and 26 models in one page, with figures drawn from the result
   tables by `bench/charts.mjs`.
+- [docs/cli.md](docs/cli.md): every command, flag and file of the CLI in one page.
+- A redesigned README: what Honey is in three parts, a before-and-after figure of the
+  output compressor, and both benchmarks. Its figures are Elyx designs in `design/`,
+  rendered with `npm run figures`.
 
 ### Changed
 - Output compression samples a JSON array from 5,000 characters, not 2,000: on 26 models
