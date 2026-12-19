@@ -38,7 +38,7 @@ const os = require('os');
 const { spawnSync } = require('child_process');
 const { pathToFileURL } = require('url');
 
-const rows = JSON.stringify(Array.from({ length: 60 }, (_, i) => ({ id: i, status: 'ok', msg: 'request handled normally' })));
+const rows = JSON.stringify(Array.from({ length: 60 }, (_, i) => ({ id: i, status: 'ok', msg: 'request handled normally by the worker, nothing else to report' })));
 
 function sandbox() {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'honey-install-'));

@@ -24,7 +24,7 @@ function runHook(toolOutput, { mode = "full", command = "cat log" } = {}) {
 }
 
 const bigArray = Array.from({ length: 50 }, (_, i) => ({
-  id: i, level: i === 37 ? "error" : "info", msg: `event ${i} on worker ${i % 4}`,
+  id: i, level: i === 37 ? "error" : "info", msg: `event ${i} on worker ${i % 4}: request handled by the worker, nothing else to report here`,
 }));
 const bigArrayJson = JSON.stringify(bigArray);
 
@@ -64,8 +64,14 @@ test("reading a saved original back is never compressed again", () => {
     assert.strictEqual(runHook(bigArrayJson, { command }).stdout, "", command);
 });
 
+test("a JSON array under 5,000 characters is left alone: a look-up would cost more than the sample saves", () => {
+  const small = JSON.stringify(Array.from({ length: 50 }, (_, i) => ({ number: 400 + i, state: i % 9 ? "open" : "closed", author: `user${i % 11}` })));
+  assert.ok(small.length > 2000 && small.length < 5000);
+  assert.strictEqual(runHook(small).stdout, "");
+});
+
 test("the outlier in a number column is always in the sample", () => {
-  const rows = Array.from({ length: 120 }, (_, i) => ({ id: `req-${i}`, path: ["/a", "/b", "/c"][i % 3], ms: i === 70 ? 8421 : 40 + (i % 50) }));
+  const rows = Array.from({ length: 120 }, (_, i) => ({ id: `req-${i}`, path: ["/a", "/b", "/c"][i % 3], ms: i === 70 ? 8421 : 40 + (i % 50), host: "api.internal" }));
   const { stdout } = runHook(JSON.stringify(rows));
   const [view, note] = JSON.parse(stdout).hookSpecificOutput.updatedToolOutput.stdout.split("\n[honey: ");
   assert.ok(JSON.parse(view).some((r) => r.ms === 8421), "the slowest request is shown");
@@ -116,4 +122,34 @@ test("grep output names each file once and loses nothing", () => {
   const back = view.split("\n").flatMap((l) => l === long + ":" ? [] : l.startsWith(" ") ? [long + (/^ \d+-/.test(l) ? "-" : ":") + l.slice(1)] : [l]);
   assert.strictEqual(back.join("\n"), raw, "the original can be rebuilt");
   assert.strictEqual(groupByFile("a.js:1:x\na.js:2:y\na.js:3:z"), null, "small output keeps its layout");
+});
+
+test("random grep output mixed with plain lines can always be rebuilt", () => {
+  const { groupByFile } = require("./shrink");
+  let seed = 1;
+  const int = (n) => (seed = (seed * 48271) % 2147483647) % n;
+  const block = () => {
+    const file = `src/components/m${int(4)}/panel.js`;
+    const hits = Array.from({ length: 1 + int(9) }, (_, i) => `${file}${int(3) ? ":" : "-"}${i + 1}`)
+      .map((l) => l + l.match(/([:-])\d+$/)[1] + ["const a = 1;", "", "  x: y", "// src/x.js:3"][int(4)]);
+    return [...hits, ["--", "done", "", "  indented summary", " 12:indented like a hit"][int(5)]];
+  };
+  const rebuild = (view) => {
+    let file = null;
+    return view.split("\n").flatMap((l) => {
+      if (/^[^\s:]+\/[^\s:]+:$/.test(l)) { file = l.slice(0, -1); return []; }
+      if (file && l.startsWith(" ")) return [file + (/^ \d+-/.test(l) ? "-" : ":") + l.slice(1)];
+      file = null;
+      return [l];
+    }).join("\n");
+  };
+  let grouped = 0;
+  for (let i = 0; i < 2000; i++) {
+    const raw = Array.from({ length: 4 + int(6) }, block).flat().join("\n");
+    const view = groupByFile(raw);
+    if (!view) continue;
+    grouped++;
+    assert.strictEqual(rebuild(view), raw);
+  }
+  assert.ok(grouped > 1000, `only ${grouped} of 2000 were grouped`);
 });

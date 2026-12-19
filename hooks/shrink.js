@@ -1,7 +1,7 @@
 "use strict";
 // The output compressor every agent's hook shares: Claude Code and Codex through
 // logcompress-hook-impl.js, OpenCode through opencode-plugin.mjs. Tried in order:
-//   1. uniform JSON array (≥20 items, ≥2k chars) → a sample: first, last, the rows where a
+//   1. uniform JSON array (≥20 items, ≥5k chars) → a sample: first, last, the rows where a
 //      category changes (eso/ccr.js). Pays when the agent skims the output; when it needs
 //      a row that was left out, the look-up costs more than the sample saved.
 //   2. repetitive text (≥25 lines) → consecutive same-template lines fold into one ⟨×N⟩
@@ -20,8 +20,12 @@ const { crush, strip } = require("../eso/ccr");
 
 // Forced (hook) crush is more conservative than the model-invoked `eson crush`:
 // the model can't veto it, so only clearly-bulk arrays qualify.
+// shortcut: a fixed size. A 3.8k-char array cost 20% more sampled than raw even when no
+// dropped row was needed, 5.5k and up cost 13-35% less (26 models, bench/hook/RESULTS.md).
+// The real break-even moves with the conversation's length, since a look-up re-reads all
+// of it: revisit when the ledger's read-back rate (honey-usage --savings) says otherwise.
 const CRUSH_MIN_ITEMS = 20;
-const CRUSH_MIN_CHARS = 2000;
+const CRUSH_MIN_CHARS = 5000;
 
 function stash(text, dir, hash) {
   fs.mkdirSync(dir, { recursive: true });
@@ -44,7 +48,8 @@ function groupByFile(text) {
     let j = i + 1;
     if (file) while (j < lines.length && (lines[j].startsWith(file + ":") ||
       (lines[j].startsWith(file + "-") && /^\d+-/.test(lines[j].slice(file.length + 1))))) j++;
-    if (j - i >= GROUP_MIN_RUN) {
+    // an indented line right after the group would read as part of it
+    if (j - i >= GROUP_MIN_RUN && !lines[j]?.startsWith(" ")) {
       out.push(file + ":", ...lines.slice(i, j).map((l) => " " + l.slice(file.length + 1)));
     } else out.push(...lines.slice(i, j));
     i = j;

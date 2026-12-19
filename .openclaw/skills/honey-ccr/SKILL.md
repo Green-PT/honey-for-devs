@@ -43,7 +43,7 @@ hash from the sentinel and run `eson retrieve <hash>`.
 ## Always-on hook (entry-time GC)
 
 While Honey is active, a hook applies this automatically to Bash output in Claude Code,
-Codex and OpenCode — no opt-in per call. Big uniform JSON arrays (≥20 items, ≥2k chars) are
+Codex and OpenCode — no opt-in per call. Big uniform JSON arrays (≥20 items, ≥5k chars) are
 crushed; repetitive text (≥25 lines) gets consecutive repeats collapsed to `⟨×N⟩`.
 The original is always saved first. The sample always holds the first and last row and
 each number column's lowest and highest. The rewritten result ends with a note: how many
