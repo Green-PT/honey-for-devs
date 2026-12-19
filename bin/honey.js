@@ -7,6 +7,8 @@
 //   honey models                     list models your key can use
 //   honey launch claude [args…]      run Claude Code on GreenPT
 //   honey launch codex  [args…]      run Codex on GreenPT
+//   honey session <claude|codex>     GreenPT in that desktop app until stdin closes (the Mac app runs this)
+//   honey restore                    undo a session that was killed before it could
 //   honey serve [--port 11435]       run the proxy only, for other agents
 //   honey setup <opencode|pi|terminal> [--remove]   point an app at GreenPT, all models
 //
@@ -71,15 +73,20 @@ async function keyInfo(key) {
     body: JSON.stringify({ model: defaultModel(models), max_tokens: 1, messages: [{ role: "user", content: "hi" }] }),
   }).catch((e) => die(`cannot reach ${BASE}: ${e.message}`));
   const credits = r.headers.get("x-credits-remaining");
-  if (!r.ok && credits === null) die(`GreenPT /chat/completions returned ${r.status}`);
+  // A plan's weekly energy budget: headers on every answer, and in the 402 once it is used up.
+  const refusal = (r.status === 402 && (await r.json().catch(() => ({}))).error) || {};
+  const field = (name, key) => r.headers.get(`x-energy-budget-${name}`) ?? refusal[key] ?? null;
+  const [used, limit] = [field("used-wh", "usedWh"), field("limit-wh", "limitWh")];
+  const budget = used !== null && limit > 0 ? { usedWh: Number(used), limitWh: Number(limit), resetsAt: field("resets-at", "resetsAt") } : null;
+  if (!r.ok && credits === null && !budget) die(`GreenPT /chat/completions returned ${r.status}`);
   const chat = models.filter((m) => !NOT_CHAT.test(m)); // what apps get; embeddings can't drive an agent
   const base = { models: chat, default: defaultModel(models) };
-  return credits === null ? { plan: "coding", credits: null, ...base } : { plan: "payg", credits: Number(credits), ...base };
+  return credits === null ? { plan: "coding", credits: null, budget, ...base } : { plan: "payg", credits: Number(credits), ...base };
 }
 
 const describe = (i) =>
   i.plan === "coding"
-    ? `Coding plan · ${i.models.length} models`
+    ? `Coding plan · ${i.models.length} models` + (i.budget ? ` · ${Math.floor(Math.max(0, 1 - i.budget.usedWh / i.budget.limitWh) * 100)}% of this week's usage left` : "")
     : `Pay-as-you-go key · ${Math.floor(i.credits).toLocaleString("en-US")} credits left · ${i.models.length} models`;
 
 function ask(question, hidden) {
@@ -124,30 +131,269 @@ function startProxy(opts, port = 0) {
   });
 }
 
-const AGENTS = {
-  claude: (url, token, model) => ({
-    env: {
-      ANTHROPIC_BASE_URL: url,
-      ANTHROPIC_AUTH_TOKEN: token,
-      ANTHROPIC_API_KEY: "",
-      ANTHROPIC_MODEL: model,
-      ANTHROPIC_DEFAULT_OPUS_MODEL: model,
-      ANTHROPIC_DEFAULT_SONNET_MODEL: model,
-      ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
-      CLAUDE_CODE_SUBAGENT_MODEL: model,
-      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
-    },
-    args: [],
-  }),
-  codex: (url, token, model) => ({
-    env: { HONEY_GREENPT_TOKEN: token },
-    args: [
-      "-c", 'model_provider="greenpt"',
-      "-c", `model_providers.greenpt={ name = "GreenPT", base_url = "${url}/v1", env_key = "HONEY_GREENPT_TOKEN", wire_api = "responses" }`,
-      "-m", model,
-    ],
-  }),
+const readText = (f) => {
+  try {
+    return fs.readFileSync(f, "utf8");
+  } catch {
+    return "";
+  }
 };
+
+// Codex's top-level keys end at the first [table].
+const tomlHead = (toml) => toml.slice(0, (toml + "\n[").search(/^\[/m));
+const tomlLine = (toml, key) => (tomlHead(toml).match(new RegExp(`^${key}\\s*=.*$`, "m")) || [])[0];
+
+// The ChatGPT app's picker shows "ultra" but leaves out "max"; the proxy sends both as max.
+const LEVELS = [
+  { effort: "none", description: "Answers right away, without thinking first" },
+  { effort: "low", description: "Thinks briefly" },
+  { effort: "medium", description: "Balances speed and thinking" },
+  { effort: "high", description: "Thinks longer, for hard problems" },
+  { effort: "xhigh", description: "Thinks much longer" },
+  { effort: "max", description: "Thinks as long as it needs; slowest, and uses the most of your plan" },
+];
+
+// The /model list for Codex: an entry of the installed version's own catalog (its
+// fields differ per version), without what only OpenAI's models do.
+function codexCatalog(bin, models, file) {
+  const top = file ? "ultra" : "max"; // a session writes its list to `file`, for the ChatGPT app
+  const r = cp.spawnSync(bin, ["debug", "models", "--bundled"], { encoding: "utf8", maxBuffer: 64e6, timeout: 20000 });
+  let all;
+  try {
+    all = JSON.parse(r.stdout).models;
+  } catch {
+    return null; // an older Codex: it still runs, with its built-in list
+  }
+  const base = all.find((m) => !m.tool_mode && !m.use_responses_lite) || all[0];
+  if (!base) return null;
+  // A level this Codex doesn't know would make it refuse the whole list.
+  const known = new Set(["none", "low", "medium", "high", ...all.flatMap((m) => (m.supported_reasoning_levels || []).map((l) => l.effort))]);
+  const off = {
+    description: "GreenPT", visibility: "list", supported_in_api: true, upgrade: null, availability_nux: null,
+    additional_speed_tiers: [], service_tiers: [], supported_reasoning_levels: [], default_reasoning_level: null,
+    support_verbosity: false, default_verbosity: null, apply_patch_tool_type: null, supports_search_tool: false,
+    use_responses_lite: false, experimental_supported_tools: [], model_messages: null,
+    base_instructions: (base.base_instructions || "").replace(/ based on GPT-[\w.]*\w/g, ""),
+  };
+  const { tool_mode, multi_agent_version, multi_agent_reasoning_effort, comp_hash, ...rest } = base;
+  for (const k of Object.keys(rest)) if (k in off) rest[k] = off[k];
+  file ||= path.join(fs.mkdtempSync(path.join(os.tmpdir(), "honey-codex-")), "models.json");
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const thinking = (id) => {
+    const has = SETUP.levels(id);
+    const list = LEVELS.filter((l) => has.includes(l.effort)).map((l) => (l.effort === "max" ? { ...l, effort: top } : l)).filter((l) => known.has(l.effort));
+    return { supported_reasoning_levels: list, default_reasoning_level: has.includes("medium") ? "medium" : "high" };
+  };
+  fs.writeFileSync(file, JSON.stringify({ models: models.map((id, i) => ({ ...rest, ...thinking(id), slug: id, display_name: id, priority: i + 1 })) }));
+  return file;
+}
+
+// `run` gives one launch its GreenPT settings as env and arguments, so the user's own
+// config is never edited. Both agents do save a model picked with /model as the default
+// for every session: `model`, `keep` and `put` read that file so launch can undo it.
+const AGENTS = {
+  claude: {
+    bins: ["claude"],
+    install: "curl -fsSL https://claude.ai/install.sh | bash",
+    config: () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "settings.json"),
+    model: (text) => (text ? JSON.parse(text).model : undefined),
+    keep: (text) => ({ model: text ? JSON.parse(text).model : undefined }),
+    put: (text, { model }) => JSON.stringify({ ...JSON.parse(text), model }, null, 2) + "\n",
+    run: (url, token, model, models) => ({
+      env: {
+        ANTHROPIC_BASE_URL: url,
+        ANTHROPIC_AUTH_TOKEN: token,
+        ANTHROPIC_API_KEY: "",
+        ANTHROPIC_MODEL: model,
+        ANTHROPIC_DEFAULT_OPUS_MODEL: model,
+        ANTHROPIC_DEFAULT_SONNET_MODEL: model,
+        ANTHROPIC_DEFAULT_HAIKU_MODEL: model,
+        CLAUDE_CODE_SUBAGENT_MODEL: model,
+        CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1",
+      },
+      args: ["--settings", JSON.stringify({
+        modelPicker: { replaceBuiltInOptions: true, options: models.map((id) => ({ model: id, label: id, description: "GreenPT" })) },
+      })],
+    }),
+  },
+  codex: {
+    // The ChatGPT app ships a Codex too, for when the one on PATH is missing or broken.
+    bins: ["codex", "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"],
+    install: "npm install -g @openai/codex",
+    config: () => path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "config.toml"),
+    model: (text) => ((tomlLine(text, "model") || "").match(/=\s*["'](.*?)["']/) || [])[1],
+    keep: (text) => ({ model: tomlLine(text, "model"), model_reasoning_effort: tomlLine(text, "model_reasoning_effort") }),
+    put: (text, kept) => {
+      let head = tomlHead(text);
+      const tables = text.slice(head.length);
+      for (const key of ["model", "model_reasoning_effort"]) {
+        head = head.replace(new RegExp(`^${key}\\s*=.*\\n?`, "m"), () => (kept[key] ? kept[key] + "\n" : ""));
+        if (kept[key] && !tomlLine(head, key)) head = kept[key] + "\n" + head;
+      }
+      return head + tables;
+    },
+    run: (url, token, model, models, bin) => {
+      const catalog = codexCatalog(bin, models);
+      return {
+        env: { HONEY_GREENPT_TOKEN: token },
+        args: [
+          "-c", 'model_provider="greenpt"',
+          "-c", `model_providers.greenpt={ name = "GreenPT", base_url = "${url}/v1", env_key = "HONEY_GREENPT_TOKEN", wire_api = "responses" }`,
+          ...(catalog ? ["-c", `model_catalog_json=${JSON.stringify(catalog)}`] : []),
+          "-m", model,
+        ],
+        clean: () => catalog && fs.rmSync(path.dirname(catalog), { recursive: true, force: true }),
+      };
+    },
+  },
+};
+
+function agentBin(name) {
+  const bin = AGENTS[name].bins.find((b) => cp.spawnSync(b, ["--version"], { stdio: "ignore", timeout: 20000 }).status === 0);
+  return bin || die(`${name} is not installed, or its install is broken. Install it again: ${AGENTS[name].install}`);
+}
+
+// Returns the undo for a model picked during this launch. What the user had is saved
+// first, so the next launch can still undo it if this one is killed outright.
+function keepModel(name, models) {
+  const { config, model, keep, put } = AGENTS[name];
+  const file = config();
+  const picked = (text) => models.includes(model(text));
+  try {
+    const before = readText(file);
+    if (!picked(before)) {
+      const cfg = load();
+      save({ ...cfg, launch: { ...cfg.launch, [name]: keep(before) } });
+    }
+  } catch (e) {
+    console.error(`honey: could not read ${file}: ${e.message}`);
+    return () => {};
+  }
+  return () => {
+    try {
+      const now = readText(file);
+      if (picked(now)) fs.writeFileSync(file, put(now, (load().launch || {})[name] || {}));
+    } catch (e) {
+      console.error(`honey: could not restore your model in ${file}: ${e.message}`);
+    }
+  };
+}
+
+// The Codex app has no launch arguments: it reads ~/.codex/config.toml. A session points
+// that file at GreenPT and puts back exactly what it replaced, keeping whatever else
+// Codex wrote meanwhile. An active session is recognised by its provider.
+const CODEX_KEYS = ["model", "model_reasoning_effort", "model_provider", "model_catalog_json"];
+const CODEX_TABLE = /^\[model_providers\.greenpt\][^\n]*\n(?:(?!\[)[^\n]*\n?)*/m;
+const codexActive = (text) => /["']greenpt["']/.test(tomlLine(text, "model_provider") || "") && /experimental_bearer_token/.test((text.match(CODEX_TABLE) || [""])[0]);
+
+function codexSwap(text, lines, table) {
+  let head = tomlHead(text);
+  let rest = text.slice(head.length).replace(CODEX_TABLE, "");
+  for (const key of CODEX_KEYS) head = head.replace(new RegExp(`^${key}\\s*=.*\\n?`, "m"), "");
+  head = CODEX_KEYS.filter((k) => lines[k]).map((k) => lines[k] + "\n").join("") + head;
+  if (table) rest = rest.replace(/\n*$/, rest ? "\n\n" : "") + table;
+  return head + rest;
+}
+
+function codexBegin({ url, token, model, catalog }) {
+  const file = AGENTS.codex.config();
+  codexEnd(); // a session that was killed: start from the user's own setup
+  const text = readText(file);
+  const own = Object.fromEntries(CODEX_KEYS.map((k) => [k, tomlLine(text, k)]));
+  const cfg = load();
+  save({ ...cfg, session: { ...cfg.session, codex: { ...own, table: (text.match(CODEX_TABLE) || [])[0] } } });
+  if (text && !fs.existsSync(file + ".honey-backup")) fs.copyFileSync(file, file + ".honey-backup");
+  const q = JSON.stringify;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, codexSwap(text, {
+    model: `model = ${q(model)}`,
+    model_provider: 'model_provider = "greenpt"',
+    model_catalog_json: catalog && `model_catalog_json = ${q(catalog)}`,
+  }, `[model_providers.greenpt]\nname = "GreenPT"\nbase_url = ${q(url + "/v1")}\nwire_api = "responses"\nexperimental_bearer_token = ${q(token)}\n`), { mode: 0o600 });
+}
+
+// With a token, only undoes the session that wrote it: a newer one may have taken over.
+function codexEnd(token) {
+  const file = AGENTS.codex.config();
+  const text = readText(file);
+  if (!codexActive(text) || (token && !text.includes(token))) return false;
+  const own = forget("codex");
+  fs.writeFileSync(file, codexSwap(text, own, own.table).replace(/\n{3,}/g, "\n\n"));
+  return true;
+}
+
+// What a session replaced, taken out of our own record.
+function forget(agent) {
+  const { [agent]: own = {}, ...session } = load().session || {};
+  save({ ...load(), session });
+  return own;
+}
+
+// Claude Desktop reads its gateway mode from a profile folder of its own (documented at
+// claude.com/docs/third-party/claude-desktop): a library of configurations, the applied
+// one, and the mode to start in. The session adds one configuration and removes it again.
+// The mode only has to be set while the app starts; the user's normal Claude stays normal.
+const CLAUDE_ID = "9ee47a0c-5b1d-4c0e-9d5e-67726e707400";
+const claudeDir = () => path.join(os.homedir(), "Library", "Application Support", "Claude-3p");
+const claudeFiles = () => ({ entry: path.join(claudeDir(), "configLibrary", CLAUDE_ID + ".json"), meta: path.join(claudeDir(), "configLibrary", "_meta.json"), app: path.join(claudeDir(), "claude_desktop_config.json") });
+const readObject = (f) => JSON.parse(readText(f) || "{}");
+const writeObject = (f, o) => fs.writeFileSync(f, JSON.stringify(o, null, 2) + "\n", { mode: 0o600 });
+
+// Claude accepts only its own model names, so each GreenPT model takes one as its id and
+// shows its real name as the label. These names all offer reasoning levels but the last.
+// shortcut: six slots; add names if a key ever has more chat models.
+const CLAUDE_SLOTS = [["claude-opus-5", "opus"], ["claude-sonnet-5", "sonnet"], ["claude-fable-5", "fable"], ["claude-opus-4-8", "opus"], ["claude-sonnet-4-6", "sonnet"], ["claude-haiku-4-5-20251001", "haiku"]];
+const claudeSlots = (models) => models.slice(0, CLAUDE_SLOTS.length).map((id, i) => ({ id, name: CLAUDE_SLOTS[i][0], tier: CLAUDE_SLOTS[i][1], first: CLAUDE_SLOTS.findIndex((s) => s[1] === CLAUDE_SLOTS[i][1]) === i }));
+
+function claudeBegin({ url, token, slots }) {
+  const f = claudeFiles();
+  claudeEnd();
+  fs.mkdirSync(path.dirname(f.entry), { recursive: true });
+  const meta = readObject(f.meta);
+  const app = readObject(f.app);
+  save({ ...load(), session: { ...load().session, claude: { appliedId: meta.appliedId, mode: app.deploymentMode } } });
+  writeObject(f.entry, {
+    inferenceProvider: "gateway",
+    inferenceGatewayBaseUrl: url,
+    inferenceGatewayApiKey: token,
+    inferenceGatewayAuthScheme: "bearer",
+    modelDiscoveryEnabled: false,
+    inferenceModels: slots.map((s) => ({ name: s.name, labelOverride: s.id, anthropicFamilyTier: s.tier, isFamilyDefault: s.first })),
+  });
+  writeObject(f.meta, { ...meta, entries: [...(meta.entries || []), { id: CLAUDE_ID, name: "GreenPT Code" }], appliedId: CLAUDE_ID });
+  writeObject(f.app, { ...app, deploymentMode: "3p" });
+}
+
+// Once the GreenPT window is up, the next Claude the user opens is their normal one again.
+// The running app writes its mode back now and then, so this keeps being checked.
+function claudeOpened() {
+  const f = claudeFiles();
+  const own = (load().session || {}).claude || {};
+  const mode = own.mode || "1p";
+  const back = () => {
+    try {
+      const [meta, app] = [readObject(f.meta), readObject(f.app)];
+      if (meta.appliedId !== own.appliedId) writeObject(f.meta, { ...meta, appliedId: own.appliedId });
+      if (app.deploymentMode !== mode) writeObject(f.app, { ...app, deploymentMode: mode });
+    } catch {} // caught mid-write: the next check sees the whole file
+  };
+  back();
+  setInterval(back, 2000).unref();
+}
+
+// With a url, only undoes the session that wrote it. Not by token: Claude saves the key
+// back encrypted.
+function claudeEnd(url) {
+  const f = claudeFiles();
+  const entry = readText(f.entry);
+  if (!entry || (url && !entry.includes(url))) return false;
+  const own = forget("claude");
+  const meta = readObject(f.meta);
+  writeObject(f.meta, { ...meta, entries: (meta.entries || []).filter((e) => e.id !== CLAUDE_ID), appliedId: meta.appliedId === CLAUDE_ID ? own.appliedId : meta.appliedId });
+  writeObject(f.app, { ...readObject(f.app), deploymentMode: own.mode });
+  fs.rmSync(f.entry);
+  return true;
+}
 
 async function main() {
   const argv = process.argv.slice(2);
@@ -203,18 +449,54 @@ async function main() {
     if (!AGENTS[agent]) die(`usage: honey launch <${Object.keys(AGENTS).join("|")}> [--model id] [args…]`);
     const key = apiKey();
     const { model, models } = await pickModel(key, flag("--model"));
+    const bin = agentBin(agent);
     const token = crypto.randomBytes(24).toString("hex");
     const server = await startProxy({ key, token, model, models, base: BASE });
     const url = `http://127.0.0.1:${server.address().port}`;
-    const { env, args } = AGENTS[agent](url, token, model);
+    const { env, args, clean } = AGENTS[agent].run(url, token, model, models.filter((m) => !NOT_CHAT.test(m)), bin);
+    const restore = keepModel(agent, models);
+    process.on("exit", () => {
+      restore();
+      if (clean) clean();
+    });
     console.error(`honey: ${agent} → GreenPT ${model}`);
-    const child = cp.spawn(agent, [...args, ...argv], { stdio: "inherit", env: { ...process.env, ...env } });
+    const child = cp.spawn(bin, [...args, ...argv], { stdio: "inherit", env: { ...process.env, ...env } });
     process.on("SIGINT", () => {}); // the agent owns Ctrl-C
-    child.on("error", (e) => die(e.code === "ENOENT" ? `${agent} is not installed or not on PATH` : e.message));
+    for (const sig of ["SIGHUP", "SIGTERM"]) process.on(sig, () => child.kill(sig)); // a closed window restores too
+    child.on("error", (e) => die(e.message));
     child.on("exit", (code, sig) => {
       server.close();
+      console.error(`honey: ${agent} stopped. Started on its own, it uses your normal setup.`);
       process.exit(sig ? 1 : code);
     });
+  } else if (cmd === "session") {
+    const agent = argv.shift();
+    if (!AGENTS[agent]) die("usage: honey session <claude|codex>");
+    const key = apiKey();
+    const { model, models } = await pickModel(key, flag("--model"));
+    const chat = [model, ...models.filter((m) => m !== model && !NOT_CHAT.test(m))]; // the first is the default
+    const slots = claudeSlots(chat);
+    const token = crypto.randomBytes(24).toString("hex");
+    const aliases = agent === "claude" ? Object.fromEntries(slots.map((s) => [s.name, s.id])) : {};
+    const server = await startProxy({ key, token, model, models, aliases, base: BASE });
+    const url = `http://127.0.0.1:${server.address().port}`;
+    process.on("exit", () => (agent === "claude" ? claudeEnd(url) : codexEnd(token)));
+    for (const sig of ["SIGHUP", "SIGTERM", "SIGINT"]) process.on(sig, () => process.exit(0));
+    // Whoever started this holds stdin open; when they quit or crash it closes.
+    process.stdin.on("end", () => process.exit(0)).on("error", () => process.exit(0)).resume();
+    if (agent === "claude") {
+      claudeBegin({ url, token, slots });
+      process.stdin.once("data", claudeOpened);
+    } else {
+      const catalog = codexCatalog(agentBin(agent), chat, path.join(path.dirname(CONFIG), "codex-models.json"));
+      codexBegin({ url, token, model, catalog });
+    }
+    console.log(JSON.stringify({ ready: agent, model, models }));
+  } else if (cmd === "restore") {
+    const alive = (url) => url && fetch(url).then(() => true, () => false); // any answer: its session still runs
+    const codex = (readText(AGENTS.codex.config()).match(CODEX_TABLE) || [""])[0].match(/base_url = "(.*?)"/);
+    if (!(await alive(codex && codex[1])) && codexEnd()) console.log("codex is back on your own setup.");
+    if (!(await alive(readObject(claudeFiles().entry).inferenceGatewayBaseUrl)) && claudeEnd()) console.log("claude is back on your own setup.");
   } else if (cmd === "setup") {
     const app = argv.shift();
     const target = SETUP.APPS[app];
@@ -250,7 +532,7 @@ async function main() {
     console.log(`  Anthropic API:  ANTHROPIC_BASE_URL=${url}  ANTHROPIC_AUTH_TOKEN=${token}`);
     console.log(`  Responses API:  base_url=${url}/v1  api key=${token}`);
   } else {
-    console.log(fs.readFileSync(__filename, "utf8").split("\n").slice(1, 16).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
+    console.log(fs.readFileSync(__filename, "utf8").split("\n").slice(1, 18).map((l) => l.replace(/^\/\/ ?/, "")).join("\n"));
     process.exit(cmd && cmd !== "help" && cmd !== "--help" ? 1 : 0);
   }
 }

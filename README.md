@@ -116,7 +116,9 @@ choice is remembered. Arguments after the agent name pass through
 GreenPT serves the OpenAI Chat Completions API. `honey launch` starts a proxy on
 `127.0.0.1` that translates Claude Code's Anthropic Messages API and Codex's
 Responses API, protected by a token generated for each launch. The proxy stops
-when the agent exits. For other agents, `honey serve --port 11435` runs it alone
+when the agent exits. `/model` lists your key's models during the launch; your own
+config is not edited, and a GreenPT model you pick there is put back to your previous
+one when the agent stops. For other agents, `honey serve --port 11435` runs it alone
 and prints the base URL and token. Agents that accept an OpenAI-compatible
 provider (OpenCode, Cline, …) can skip the proxy: use base URL
 `https://api.greenpt.ai/v1` with your key.

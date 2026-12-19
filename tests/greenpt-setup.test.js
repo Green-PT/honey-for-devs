@@ -151,3 +151,29 @@ test('login refreshes set-up apps, logout undoes them before deleting the key', 
   assert.deepEqual(read(file), { model: 'a/b' });
   assert.ok(!fs.existsSync(keyFile));
 });
+
+test('opencode and pi offer each model the reasoning levels it takes', (t) => {
+  const h = fs.mkdtempSync(path.join(os.tmpdir(), 'honey-levels-'));
+  const was = { HOME: process.env.HOME, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME };
+  Object.assign(process.env, { HOME: h, XDG_CONFIG_HOME: path.join(h, '.config') });
+  t.after(() => Object.assign(process.env, was));
+  const opts = { ...ctx({}), models: ['glm-5.3-flash', 'gpt-oss-120b'] };
+  const oc = path.join(h, '.config/opencode/opencode.json');
+  APPS.opencode.setup(opts);
+  const variants = () => Object.entries(read(oc).provider.greenpt.models).map(([, m]) => [m.reasoning, Object.values(m.variants).map((v) => v.reasoningEffort).join(' ')]);
+  assert.deepEqual(variants(), [[true, 'none low medium high xhigh max'], [true, 'low medium high']]);
+  // An entry an older Honey wrote is brought up to date; one the user wrote is not touched.
+  const cfg = read(oc);
+  cfg.provider.greenpt.models['glm-5.3-flash'] = { name: 'glm-5.3-flash', tool_call: true };
+  write(oc, JSON.stringify(cfg));
+  APPS.opencode.setup(opts);
+  assert.equal(variants()[0][1], 'none low medium high xhigh max');
+
+  APPS.pi.setup(opts);
+  const { compat, models } = read(path.join(h, '.pi/agent/models.json')).providers.greenpt;
+  assert.equal(compat.supportsDeveloperRole, false);
+  assert.deepEqual(models.map((m) => m.thinkingLevelMap), [
+    { off: 'none', minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: 'max' },
+    { off: null, minimal: null, low: 'low', medium: 'medium', high: 'high', xhigh: null },
+  ]);
+});
