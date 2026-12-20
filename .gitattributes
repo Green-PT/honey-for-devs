@@ -1,0 +1,3 @@
+# LF everywhere: build-rules.js and the generated manifests are compared byte for byte,
+# and the skill files copied into agents keep their frontmatter readable.
+* text=auto eol=lf
