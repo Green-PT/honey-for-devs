@@ -9,6 +9,10 @@ const path = require('path');
 const http = require('http');
 const { spawn } = require('child_process');
 
+const WIN = process.platform === 'win32';
+// Where Claude Desktop keeps its gateway profile, under the test's home.
+const claude3p = (h) => (WIN ? path.join(h, 'Claude-3p') : path.join(h, 'Library/Application Support/Claude-3p'));
+
 const CATALOG = { models: [
   { slug: 'gpt-lite', tool_mode: 'code_mode_only', use_responses_lite: true, base_instructions: 'x' },
   { slug: 'gpt-x', display_name: 'X', context_window: 9, supported_reasoning_levels: ['xhigh', 'max', 'ultra'].map((effort) => ({ effort })), use_responses_lite: false, model_messages: {}, base_instructions: 'You are Codex, an agent based on GPT-5.5. Go.' },
@@ -30,9 +34,13 @@ async function setup(t) {
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   const h = fs.mkdtempSync(path.join(os.tmpdir(), 'honey-launch-'));
   t.after(() => { server.close(); fs.rmSync(h, { recursive: true, force: true }); });
-  for (const n of ['codex', 'claude']) fs.writeFileSync(path.join(h, n), FAKE, { mode: 0o755 });
+  // On Windows a stand-in is what npm installs: a .cmd shim that runs a script.
+  for (const n of ['codex', 'claude']) {
+    if (!WIN) fs.writeFileSync(path.join(h, n), FAKE, { mode: 0o755 });
+    else fs.writeFileSync(path.join(h, n + '.js'), FAKE), fs.writeFileSync(path.join(h, n + '.cmd'), `@node "%~dp0\\${n}.js" %*\r\n`);
+  }
   const env = {
-    ...process.env, HOME: h, XDG_CONFIG_HOME: path.join(h, '.config'), CODEX_HOME: h, CLAUDE_CONFIG_DIR: h, PATH: `${h}:/usr/bin:/bin`,
+    ...process.env, HOME: h, XDG_CONFIG_HOME: path.join(h, '.config'), CODEX_HOME: h, CLAUDE_CONFIG_DIR: h, LOCALAPPDATA: h, PATH: WIN ? h + path.delimiter + process.env.PATH : `${h}:/usr/bin:/bin`,
     GREENPT_BASE_URL: `http://127.0.0.1:${server.address().port}/v1`, GREENPT_API_KEY: 'k', FAKE_LOG: path.join(h, 'log'), FAKE_CATALOG: JSON.stringify(CATALOG),
   };
   const launch = (agent, extra = {}, signal) => new Promise((done) => {
@@ -73,8 +81,9 @@ test('a model the user picks for themselves is left alone', async (t) => {
   assert.equal(fs.readFileSync(file, 'utf8'), 'model = "gpt-new"\n');
 });
 
+// Windows has no signals to send: a kill ends the process outright (the next launch undoes it).
 for (const signal of ['SIGHUP', 'SIGTERM']) {
-  test(`claude: closing the window (${signal}) restores the model too`, async (t) => {
+  test(`claude: closing the window (${signal}) restores the model too`, { skip: WIN && 'no signals on Windows' }, async (t) => {
     const { h, launch, log } = await setup(t);
     const file = path.join(h, 'settings.json');
     fs.writeFileSync(file, '{"model":"opus","env":{"A":"1"}}');
@@ -108,7 +117,7 @@ test('a broken install says how to fix it', async (t) => {
   const { launch } = await setup(t);
   const r = await launch('claude', { FAKE_BROKEN: '1' });
   assert.equal(r.code, 1);
-  assert.match(r.out, /claude is not installed, or its install is broken\. Install it again: curl/);
+  assert.match(r.out, /claude is not installed, or its install is broken\. Install it again: (curl|irm)/);
 });
 
 const MINE = 'model = "gpt-x"\nmodel_reasoning_effort = "high"\nnotify = ["a"]\n\n[profiles.p]\nmodel = "other"\n\n[model_providers.greenpt]\nname = "mine"\nbase_url = "x"\n\n[tui]\na = 1\n';
@@ -140,7 +149,7 @@ test('session: the Codex app is on GreenPT until stdin closes, then exactly as b
   const off = fs.readFileSync(file, 'utf8');
   for (const part of ['model = "gpt-x"\nmodel_reasoning_effort = "high"\n', 'notify = ["a"]', '[profiles.p]\nmodel = "other"', '[model_providers.greenpt]\nname = "mine"\nbase_url = "x"', 'a = 1\nseen = true']) assert.ok(off.includes(part), part + '\n---\n' + off);
   assert.doesNotMatch(off, /glm1|model_catalog_json|bearer/);
-  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  if (!WIN) assert.equal(fs.statSync(file).mode & 0o777, 0o600);
 });
 
 test('session: killed outright, `honey restore` undoes it, and only once', async (t) => {
@@ -177,7 +186,7 @@ test('session: restore leaves a running one alone, and a replaced one does not u
   assert.equal(fs.readFileSync(file, 'utf8'), 'model = "gpt-x"\n');
 });
 
-test('session: no Codex config before, an empty one after', async (t) => {
+test('session: no Codex config before, an empty one after', { skip: WIN && 'no signals on Windows' }, async (t) => {
   const { h, env } = await setup(t);
   const { p, ended } = await session(t, h, env);
   p.kill('SIGTERM');
@@ -189,7 +198,7 @@ test('session: no Codex config before, an empty one after', async (t) => {
 for (const [name, mine] of [['with a gateway of their own', { mode: '3p', meta: { appliedId: 'a', entries: [{ id: 'a', name: 'Mine' }] } }], ['never used', null]]) {
   test(`session: Claude's gateway profile, ${name}`, async (t) => {
     const { h, env } = await setup(t);
-    const dir = path.join(h, 'Library/Application Support/Claude-3p');
+    const dir = claude3p(h);
     const read = (f) => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
     if (mine) {
       fs.mkdirSync(path.join(dir, 'configLibrary'), { recursive: true });

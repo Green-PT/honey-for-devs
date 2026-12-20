@@ -30,6 +30,32 @@ const SETUP = require("./greenpt-setup");
 
 const CONFIG = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), ".config"), "honey", "greenpt.json");
 const BASE = DEFAULT_BASE;
+const WIN = process.platform === "win32";
+
+// Windows: a command is an .exe or an npm .cmd shim, which Node won't start without a
+// shell. Returns the file the PATH lookup finds, so `run` can start it.
+function findBin(name) {
+  if (!WIN || path.isAbsolute(name)) return name;
+  const exts = (process.env.PATHEXT || ".COM;.EXE;.BAT;.CMD").split(";").filter(Boolean);
+  for (const dir of (process.env.PATH || "").split(path.delimiter).filter(Boolean))
+    for (const ext of exts) {
+      const f = path.join(dir, name + ext);
+      if (fs.statSync(f, { throwIfNoEntry: false })?.isFile()) return f;
+    }
+  return null;
+}
+
+// [file, args, options] that start `bin args` without a shell. An npm shim runs its
+// script under this node; any other .cmd goes through cmd.exe, each argument escaped.
+const cmdMeta = /([()\][%!^"`<>&|;, *?])/g;
+const cmdArg = (a) => `"${String(a).replace(/(\\*)"/g, '$1$1\\"').replace(/(\\*)$/, "$1$1")}"`.replace(cmdMeta, "^$1");
+function run(bin, args) {
+  if (!WIN || !/\.(cmd|bat)$/i.test(bin)) return [bin, args, {}];
+  const script = (readText(bin).match(/"%(?:~dp0|dp0%)\\?([^"%]+\.[cm]?js)"/i) || [])[1];
+  if (script) return [process.execPath, [path.join(path.dirname(bin), script), ...args], {}];
+  const line = [bin.replace(cmdMeta, "^$1"), ...args.map(cmdArg)].join(" ");
+  return [process.env.ComSpec || "cmd.exe", ["/d", "/s", "/c", `"${line}"`], { windowsVerbatimArguments: true }];
+}
 
 const fail = (msg) => {
   throw new Error(msg);
@@ -168,7 +194,8 @@ const LEVELS = [
 // fields differ per version), without what only OpenAI's models do.
 function codexCatalog(bin, models, file) {
   const top = file ? "ultra" : "max"; // a session writes its list to `file`, for the ChatGPT app
-  const r = cp.spawnSync(bin, ["debug", "models", "--bundled"], { encoding: "utf8", maxBuffer: 64e6, timeout: 20000 });
+  const [exe, args, opts] = run(bin, ["debug", "models", "--bundled"]);
+  const r = cp.spawnSync(exe, args, { ...opts, encoding: "utf8", maxBuffer: 64e6, timeout: 20000 });
   let all;
   try {
     all = JSON.parse(r.stdout).models;
@@ -218,6 +245,7 @@ async function savedKeys(cfg, adding) {
 // Makes `key` the one in use: set-up apps get its models, running sessions pick it up.
 function activate(cfg, key, info) {
   cfg.key = key;
+  SETUP.writeKeyFile(key); // before the apps: Terminal on Windows copies it while setting up
   const updated = [];
   for (const [app, target] of Object.entries(SETUP.APPS)) {
     if (!target.active(cfg.restore)) continue;
@@ -235,7 +263,7 @@ function activate(cfg, key, info) {
 const AGENTS = {
   claude: {
     bins: ["claude"],
-    install: "curl -fsSL https://claude.ai/install.sh | bash",
+    install: WIN ? "irm https://claude.ai/install.ps1 | iex" : "curl -fsSL https://claude.ai/install.sh | bash",
     config: () => path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "settings.json"),
     model: (text) => (text ? JSON.parse(text).model : undefined),
     keep: (text) => ({ model: text ? JSON.parse(text).model : undefined }),
@@ -259,7 +287,8 @@ const AGENTS = {
   },
   codex: {
     // The ChatGPT app ships a Codex too, for when the one on PATH is missing or broken.
-    bins: ["codex", "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"],
+    // On Windows it is the Store package's own, in a versioned folder nobody may list.
+    bins: ["codex", WIN ? () => storeApp("OpenAI.Codex", "app/resources/codex.exe") : "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex"],
     install: "npm install -g @openai/codex",
     config: () => path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "config.toml"),
     model: (text) => ((tomlLine(text, "model") || "").match(/=\s*["'](.*?)["']/) || [])[1],
@@ -289,9 +318,25 @@ const AGENTS = {
   },
 };
 
+// A file inside an installed Store (MSIX) package, found through the package's install
+// location: WindowsApps can't be listed, but its files can be run by full path.
+function storeApp(pkg, rel) {
+  const r = cp.spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-AppxPackage -Name '${pkg}').InstallLocation`], { encoding: "utf8", timeout: 20000 });
+  const dir = (r.stdout || "").trim().split(/\r?\n/)[0];
+  return dir ? path.join(dir, rel) : null;
+}
+
 function agentBin(name) {
-  const bin = AGENTS[name].bins.find((b) => cp.spawnSync(b, ["--version"], { stdio: "ignore", timeout: 20000 }).status === 0);
-  return bin || die(`${name} is not installed, or its install is broken. Install it again: ${AGENTS[name].install}`);
+  const works = (b) => {
+    const [file, args, opts] = run(b, ["--version"]);
+    return cp.spawnSync(file, args, { ...opts, stdio: "ignore", timeout: 20000 }).status === 0;
+  };
+  // In order, and lazily: a later candidate may cost a process to find.
+  for (const b of AGENTS[name].bins) {
+    const bin = typeof b === "function" ? b() : findBin(b);
+    if (bin && works(bin)) return bin;
+  }
+  return die(`${name} is not installed, or its install is broken. Install it again: ${AGENTS[name].install}`);
 }
 
 // Returns the undo for a model picked during this launch. What the user had is saved
@@ -375,7 +420,10 @@ function forget(agent) {
 // one, and the mode to start in. The session adds one configuration and removes it again.
 // The mode only has to be set while the app starts; the user's normal Claude stays normal.
 const CLAUDE_ID = "9ee47a0c-5b1d-4c0e-9d5e-67726e707400";
-const claudeDir = () => path.join(os.homedir(), "Library", "Application Support", "Claude-3p");
+const claudeDir = () =>
+  WIN
+    ? path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"), "Claude-3p")
+    : path.join(os.homedir(), "Library", "Application Support", "Claude-3p");
 const claudeFiles = () => ({ entry: path.join(claudeDir(), "configLibrary", CLAUDE_ID + ".json"), meta: path.join(claudeDir(), "configLibrary", "_meta.json"), app: path.join(claudeDir(), "claude_desktop_config.json") });
 const readObject = (f) => JSON.parse(readText(f) || "{}");
 const writeObject = (f, o) => fs.writeFileSync(f, JSON.stringify(o, null, 2) + "\n", { mode: 0o600 });
@@ -519,7 +567,8 @@ async function main() {
       if (clean) clean();
     });
     console.error(`honey: ${agent} → GreenPT ${model}`);
-    const child = cp.spawn(bin, [...args, ...argv], { stdio: "inherit", env: { ...process.env, ...env } });
+    const [file, all, opts] = run(bin, [...args, ...argv]);
+    const child = cp.spawn(file, all, { ...opts, stdio: "inherit", env: { ...process.env, ...env } });
     process.on("SIGINT", () => {}); // the agent owns Ctrl-C
     for (const sig of ["SIGHUP", "SIGTERM"]) process.on(sig, () => child.kill(sig)); // a closed window restores too
     child.on("error", (e) => die(e.message));
@@ -574,6 +623,7 @@ async function main() {
     const info = remove ? null : await keyInfo(key);
     let res;
     try {
+      if (key) SETUP.writeKeyFile(key);
       res = remove ? { models: 0, ...target.remove({ state }) } : setupApp(target, info, state);
     } catch (e) {
       die(e.message);
