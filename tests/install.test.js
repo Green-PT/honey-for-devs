@@ -50,6 +50,59 @@ function sandbox() {
 }
 const read = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 
+test('rovo: detect the CLI home and install only the portable core skill', () => {
+  const { home, run } = sandbox();
+  const dir = path.join(home, '.rovo', 'skills', 'honey');
+  const skill = path.join(dir, 'SKILL.md');
+  fs.mkdirSync(path.join(home, '.rovo'));
+  assert.match(run('--list').stdout, /\[x\] rovo\s+Rovo CLI/);
+  assert.match(run('--only', 'rovo', '--dry-run').stdout, /\[dry-run\] copy/);
+  assert.ok(!fs.existsSync(skill));
+  assert.equal(run('--only', 'rovo').status, 0);
+  assert.equal(fs.readFileSync(skill, 'utf8'), fs.readFileSync(path.join(ROOT, '.openclaw', 'skills', 'honey', 'SKILL.md'), 'utf8'));
+  assert.deepEqual(fs.readdirSync(home), ['.rovo']);
+  assert.deepEqual(fs.readdirSync(path.dirname(dir)), ['honey']);
+  assert.match(run('--only', 'rovo', '--uninstall', '--dry-run').stdout, /\[dry-run\] remove/);
+  assert.ok(fs.existsSync(skill));
+  fs.writeFileSync(path.join(dir, 'notes.md'), 'keep');
+  assert.equal(run('--uninstall', '--only', 'rovo').status, 0);
+  assert.deepEqual(fs.readdirSync(dir), ['notes.md']);
+});
+
+test('rovo: preserve local changes on reinstall and uninstall', () => {
+  const { home, run } = sandbox();
+  const skill = path.join(home, '.rovo', 'skills', 'honey', 'SKILL.md');
+  assert.equal(run('--only', 'rovo').status, 0);
+  fs.appendFileSync(skill, '\nLocal edits.');
+  const edited = fs.readFileSync(skill, 'utf8');
+  assert.match(run('--only', 'rovo').stdout, /kept/);
+  assert.match(run('--uninstall', '--only', 'rovo').stdout, /kept/);
+  assert.equal(fs.readFileSync(skill, 'utf8'), edited);
+});
+
+test('rovo: skip an occupied skills path on install and uninstall', () => {
+  const { home, run } = sandbox();
+  const skills = path.join(home, '.rovo', 'skills');
+  fs.mkdirSync(path.dirname(skills));
+  fs.writeFileSync(skills, 'keep');
+  for (const args of [[], ['--uninstall']]) {
+    const result = run('--only', 'rovo', ...args);
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /kept/);
+  }
+  assert.equal(fs.readFileSync(skills, 'utf8'), 'keep');
+});
+
+test('rovo: never follow a linked skill directory', { skip: process.platform === 'win32' }, () => {
+  const { home, run } = sandbox();
+  const shared = path.join(home, '.agents', 'skills', 'honey');
+  fs.mkdirSync(shared, { recursive: true });
+  fs.mkdirSync(path.join(home, '.rovo', 'skills'), { recursive: true });
+  fs.symlinkSync(shared, path.join(home, '.rovo', 'skills', 'honey'));
+  assert.match(run('--only', 'rovo').stdout, /kept/);
+  assert.deepEqual(fs.readdirSync(shared), []);
+});
+
 test('codex: the hook is added beside the user\'s own, once, and replaces the output', { skip: process.platform === 'win32' }, () => {
   const { env, run, hooksFile } = sandbox();
   const own = { matcher: 'Bash', hooks: [{ type: 'command', command: 'echo mine' }] };
