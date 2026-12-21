@@ -26,9 +26,9 @@ test("reproduces SAEF factor_kg_co2e_per_m_billed_tokens_default_mix", () => {
   close(eco.estimate("claude-opus-5-5", billedDefaultMix, cfg).effTokens, 302465, 1e-5);
 });
 
-test("cache reads weigh 0.05, cache writes as fresh input, a number is output only", () => {
+test("cache reads weigh 0.10, cache writes as fresh input, a number is output only", () => {
   const e = (t) => eco.estimate("claude-opus-5-5", t, cfg).effTokens;
-  close(e({ cache_read: 1e6 }), 0.05e6 / 1.339);
+  close(e({ cache_read: 1e6 }), 0.1e6 / 1.339);
   close(e({ cache_write: 1e6 }), e({ input: 1e6 }));
   assert.equal(e(1000), e({ output: 1000 }));
   close(eco.estimate("claude-opus-5-5", { output: 1339 }, cfg).waterMl, 3.1599); // 1k effective, class C

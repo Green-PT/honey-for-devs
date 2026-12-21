@@ -3,6 +3,14 @@
 Every manifest carries the same version (`tests/versions.test.js` checks it). Releases are
 tagged on `main`.
 
+## Unreleased
+
+### Changed
+- Energy, CO₂e and water estimates weigh cached input at 0.10 instead of 0.05, the upper
+  bound SAEF v3.2.0 gives, because cached tokens are still read at every decode step.
+  Cache-heavy sessions show higher figures, at most double. Past sessions are
+  recalculated too; replies measured by GreenPT do not change.
+
 ## 1.5.0 — 2026-12-19
 
 ### Added

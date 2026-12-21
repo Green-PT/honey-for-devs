@@ -18,7 +18,8 @@ Attribution 4.0 International (CC BY 4.0)
   - hooks/eco-config.json ("token_basis" and "classes")
         A subset of SAEF v3.2.0: the H100 central, global-average rows for
         classes A/B/C of factors_v3_lifecycle.csv and the central values of
-        token_basis_constants.csv. Values are unchanged; columns are renamed
+        token_basis_constants.csv, except the cached-input weight, which is
+        that file's upper bound (0.10). Values are unchanged; columns are renamed
         and the rest of the dataset is omitted. CC BY 4.0, not MIT.
 
   The estimator in hooks/eco.js implements the published method of
