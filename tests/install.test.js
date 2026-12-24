@@ -123,3 +123,50 @@ test('opencode: the installed plugin compresses bash output, and only that', asy
   run('--uninstall', '--only', 'opencode');
   assert.ok(!fs.existsSync(file) && !fs.existsSync(path.join(dir, 'honey')));
 });
+
+// A full claude install with a stand-in `claude` on PATH, so no real agent runs.
+function claudeSandbox(settings) {
+  const box = sandbox();
+  const bin = path.join(box.home, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\n', { mode: 0o755 });
+  box.env.PATH = bin;
+  const file = path.join(box.env.CLAUDE_CONFIG_DIR, 'settings.json');
+  fs.mkdirSync(box.env.CLAUDE_CONFIG_DIR);
+  fs.writeFileSync(file, settings);
+  return { ...box, file };
+}
+
+test('claude: the statusLine is added to settings.json that is empty or starts with a BOM', { skip: process.platform === 'win32' }, () => {
+  for (const [settings, kept] of [['', []], ['\uFEFF{"env":{"A":"1"}}', ['env']]]) {
+    const { run, file } = claudeSandbox(settings);
+    assert.equal(run('--only', 'claude').status, 0);
+    assert.deepEqual(Object.keys(read(file)), [...kept, 'statusLine']);
+  }
+});
+
+test('claude: an unparseable settings.json is left alone and reported', { skip: process.platform === 'win32' }, () => {
+  for (const settings of ['{\n  // mine\n  "env": {"A": "1"}\n}\n', '{"env":{"A":"1"},}']) {
+    const { run, file } = claudeSandbox(settings);
+    const out = run('--only', 'claude');
+    assert.equal(out.status, 1);
+    assert.match(out.stdout, /is not valid JSON, left alone/);
+    assert.equal(fs.readFileSync(file, 'utf8'), settings);
+  }
+});
+
+test('claude: uninstall takes the statusLine out of a settings.json with a BOM, and reports an unparseable one', { skip: process.platform === 'win32' }, () => {
+  const { env, run, file } = claudeSandbox('{"env":{"A":"1"}}');
+  run('--only', 'claude');
+  fs.writeFileSync(file, '\uFEFF' + fs.readFileSync(file, 'utf8'));
+  run('--uninstall', '--only', 'claude');
+  assert.deepEqual(read(file), { env: { A: '1' } });
+
+  const broken = '// mine\n{}';
+  fs.writeFileSync(file, broken);
+  const out = run('--uninstall', '--only', 'claude');
+  assert.equal(out.status, 0);
+  assert.match(out.stdout, /is not valid JSON, left alone/);
+  assert.equal(fs.readFileSync(file, 'utf8'), broken);
+  assert.ok(!fs.existsSync(path.join(env.CLAUDE_CONFIG_DIR, 'honey')));
+});
