@@ -154,3 +154,19 @@ test('claude: an unparseable settings.json is left alone and reported', { skip: 
     assert.equal(fs.readFileSync(file, 'utf8'), settings);
   }
 });
+
+test('claude: uninstall takes the statusLine out of a settings.json with a BOM, and reports an unparseable one', { skip: process.platform === 'win32' }, () => {
+  const { env, run, file } = claudeSandbox('{"env":{"A":"1"}}');
+  run('--only', 'claude');
+  fs.writeFileSync(file, '\uFEFF' + fs.readFileSync(file, 'utf8'));
+  run('--uninstall', '--only', 'claude');
+  assert.deepEqual(read(file), { env: { A: '1' } });
+
+  const broken = '// mine\n{}';
+  fs.writeFileSync(file, broken);
+  const out = run('--uninstall', '--only', 'claude');
+  assert.equal(out.status, 0);
+  assert.match(out.stdout, /is not valid JSON, left alone/);
+  assert.equal(fs.readFileSync(file, 'utf8'), broken);
+  assert.ok(!fs.existsSync(path.join(env.CLAUDE_CONFIG_DIR, 'honey')));
+});

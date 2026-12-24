@@ -211,8 +211,10 @@ function installStatusline() {
 function removeStatusline() {
   if (DRY) return note("  [dry-run] remove statusLine + " + SL_DIR);
   try {
-    const settings = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
-    if (settings.statusLine && String(settings.statusLine.command || "").includes(SL_PATH)) {
+    const settings = readSettings();
+    if (!settings) {
+      note("  ! " + settingsPath + " is not valid JSON, left alone — remove Honey's statusLine by hand if it is there");
+    } else if (settings.statusLine && String(settings.statusLine.command || "").includes(SL_PATH)) {
       delete settings.statusLine;
       fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\n");
       note("  removed statusLine from settings.json");
