@@ -177,6 +177,16 @@ const SL_DIR = path.join(CLAUDE_DIR, "honey");
 const SL_PATH = path.join(SL_DIR, "statusline.js");
 const settingsPath = path.join(CLAUDE_DIR, "settings.json");
 
+// settings.json is the user's: missing or empty reads as {}, anything we can't parse as null.
+function readSettings() {
+  try {
+    // trim() also drops a byte order mark, which PowerShell and Notepad can leave behind.
+    return JSON.parse(fs.readFileSync(settingsPath, "utf8").trim() || "{}");
+  } catch (e) {
+    return e.code === "ENOENT" ? {} : null;
+  }
+}
+
 function installStatusline() {
   if (MINIMAL) return;
   copy("hooks/statusline.js", SL_PATH);
@@ -185,12 +195,11 @@ function installStatusline() {
   copy("hooks/eco-config.json", path.join(SL_DIR, "eco-config.json"));
   const cmd = 'node "' + SL_PATH + '"';
   if (DRY) return note("  [dry-run] wire statusLine in " + settingsPath);
-  let settings = {};
-  try {
-    settings = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
-  } catch {}
-  if (settings.statusLine) {
-    note("  statusLine already set — add this manually if you want the badge:");
+  const settings = readSettings();
+  if (!settings || settings.statusLine) {
+    if (!settings) failures++;
+    note((settings ? "  statusLine already set" : "  ! " + settingsPath + " is not valid JSON, left alone") +
+      " — add this manually if you want the badge:");
     note('    "statusLine": { "type": "command", "command": ' + JSON.stringify(cmd) + " }");
     return;
   }
