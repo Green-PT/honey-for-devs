@@ -113,7 +113,8 @@ function scanClaude(root) {
 }
 
 // Codex: model comes from turn_context (can change mid-file); usage from
-// token_count events' last_token_usage. cached_input_tokens is a subset of
+// token_count events' last_token_usage. Codex repeats an event without moving
+// total_token_usage, so those count once. cached_input_tokens is a subset of
 // input_tokens, so split it out to price cache reads at the cached rate.
 function scanCodex(root) {
   const recs = [];
@@ -125,6 +126,7 @@ function scanCodex(root) {
       continue;
     }
     let model = null;
+    let lastTotal;
     for (const line of text.split("\n")) {
       const isTurn = line.includes('"turn_context"');
       if (!isTurn && !line.includes('"token_count"')) continue;
@@ -141,6 +143,9 @@ function scanCodex(root) {
       }
       const l = p.info && p.info.last_token_usage;
       if (!l) continue;
+      const total = (p.info.total_token_usage || {}).total_tokens;
+      if (total !== undefined && total === lastTotal) continue;
+      lastTotal = total;
       const cached = l.cached_input_tokens || 0;
       recs.push({
         app: "codex",
