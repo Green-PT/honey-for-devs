@@ -287,3 +287,27 @@ test("unit: day() is local-time YYYY-MM-DD", () => {
   assert.equal(day(ts), expect);
   assert.match(day(Date.now()), /^\d{4}-\d{2}-\d{2}$/);
 });
+
+// Rows from a recorded Codex 0.128.0 session (idaholab/tmap8, doc/content/agent/297),
+// without rate_limits. The second repeats the first.
+test("codex: a repeated token_count event counts once", () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), "honey-codex-"));
+  const usage = (input_tokens, cached_input_tokens, output_tokens, reasoning_output_tokens, total_tokens) =>
+    ({ input_tokens, cached_input_tokens, output_tokens, reasoning_output_tokens, total_tokens });
+  const row = (timestamp, total_token_usage, last_token_usage) =>
+    JSON.stringify({ timestamp, type: "event_msg", payload: { type: "token_count", info: { total_token_usage, last_token_usage, model_context_window: 258400 } } });
+  const first = usage(21995, 6528, 196, 152, 22191);
+  fs.mkdirSync(path.join(home, "sessions"));
+  fs.writeFileSync(path.join(home, "sessions", "rollout.jsonl"), [
+    row("2026-05-20T12:51:56.001Z", first, first),
+    row("2026-05-20T12:52:49.085Z", first, first),
+    row("2026-05-20T12:52:54.306Z", usage(44046, 13056, 449, 325, 44495), usage(22051, 6528, 253, 173, 22304)),
+  ].join("\n"));
+
+  const [codex] = rowsJson(["--client", "codex"], { CODEX_HOME: home }).rows;
+  // Codex's own running total: 44046 input (13056 of it cached), 449 output.
+  assert.deepEqual(
+    { input: codex.input, output: codex.output, cacheRead: codex.cacheRead },
+    { input: 44046 - 13056, output: 449, cacheRead: 13056 }
+  );
+});
