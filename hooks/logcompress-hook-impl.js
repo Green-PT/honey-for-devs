@@ -34,6 +34,10 @@ try {
   const ignored = codex && String(input.tool_use_id).startsWith("exec-");
   if (on && !ignored && (input.tool_name || input.toolName) === "Bash") {
     const resp = input.tool_response ?? input.toolResponse ?? input.tool_result;
+    // Above its own limit the client hands hooks only the first part of the output and shows the
+    // model its own preview plus the full file. Folding that part gives wrong counts and a "Full
+    // output" file that is not full, so such a result is left alone.
+    if (resp && resp.persistedOutputPath) process.exit(0);
     const text = typeof resp === "string" ? resp
       : resp && typeof resp === "object" ? (resp.stdout ?? resp.output ?? resp.content ?? "") : "";
     const who = { agent: codex ? "codex" : "claude", session: input.transcript_path, ...(input.model && { model: input.model }) };
