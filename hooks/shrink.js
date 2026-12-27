@@ -28,7 +28,7 @@ const CRUSH_MIN_ITEMS = 20;
 const CRUSH_MIN_CHARS = 5000;
 
 function stash(text, dir, hash) {
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const file = path.join(dir, `${hash}.json`);
   fs.writeFileSync(file, text);
   return file;
