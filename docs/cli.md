@@ -207,6 +207,6 @@ same command under its older name.
 | `~/.config/honey/greenpt.json` | your GreenPT keys, mode 600 |
 | `$CLAUDE_CONFIG_DIR/.honey-usage-ledger.jsonl` | which sessions ran with Honey on, for `honey-usage --savings` |
 | `$CLAUDE_CONFIG_DIR/.honey-compress-ledger.jsonl` | sizes of shortened outputs and of read-backs; no content |
-| `$TMPDIR/honey-ccr/` | originals of shortened outputs |
+| `$TMPDIR/honey-ccr/` | originals of shortened outputs, readable by you only |
 
 `CLAUDE_CONFIG_DIR` defaults to `~/.claude`, `CODEX_HOME` to `~/.codex`.

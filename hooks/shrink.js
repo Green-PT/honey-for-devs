@@ -27,10 +27,17 @@ const { crush, strip } = require("../eso/ccr");
 const CRUSH_MIN_ITEMS = 20;
 const CRUSH_MIN_CHARS = 5000;
 
+// Command output can hold secrets, so only the user may read what is saved. /tmp is shared on
+// Linux: a folder someone else made there first is not used, and the caller keeps the original.
 function stash(text, dir, hash) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const me = process.getuid?.(); // undefined on Windows, where the temp folder is per user
+  if (me !== undefined) {
+    if (fs.lstatSync(dir).uid !== me || fs.statSync(dir).uid !== me) throw new Error(`${dir} belongs to another user`);
+    if (!process.env.HONEY_CCR_DIR) fs.chmodSync(dir, 0o700); // made readable by Honey 1.5.0 and older
+  }
   const file = path.join(dir, `${hash}.json`);
-  fs.writeFileSync(file, text);
+  fs.writeFileSync(file, text, { mode: 0o600 });
   return file;
 }
 
@@ -136,4 +143,4 @@ function shorter(text, cmd, dir, who) {
   return `${view}\n[honey: ${dropped} repeated lines folded into ⟨×N⟩ marks; only their timestamps and ids differed. Full output: ${file} — grep it, don't read it whole]`;
 }
 
-module.exports = { shrink, groupByFile };
+module.exports = { shrink, groupByFile, stash };
