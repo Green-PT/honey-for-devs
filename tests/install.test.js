@@ -170,3 +170,50 @@ test('claude: uninstall takes the statusLine out of a settings.json with a BOM, 
   assert.equal(fs.readFileSync(file, 'utf8'), broken);
   assert.ok(!fs.existsSync(path.join(env.CLAUDE_CONFIG_DIR, 'honey')));
 });
+
+test('your own rules files are backed up on install and come back on uninstall', () => {
+  const { env, run } = sandbox();
+  const dir = path.join(env.XDG_CONFIG_HOME, 'opencode');
+  const file = path.join(dir, 'AGENTS.md');
+  const backup = file + '.honey-backup';
+  const own = '# My rules\nUse tabs.\n\n# Honey (I Shrunk the AI)\npasted in by hand\n';
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, own);
+  assert.match(run('--only', 'opencode', '--dry-run').stdout, /would be saved as/);
+  assert.equal(fs.readFileSync(file, 'utf8'), own);
+
+  run('--only', 'opencode');
+  assert.equal(fs.readFileSync(backup, 'utf8'), own);
+  assert.ok(fs.readFileSync(file, 'utf8').startsWith('<!-- AUTO-GENERATED'));
+  run('--only', 'opencode'); // an update: Honey's own copy needs no backup
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.includes('backup')), ['AGENTS.md.honey-backup']);
+  run('--uninstall', '--only', 'opencode');
+  assert.equal(fs.readFileSync(file, 'utf8'), own);
+  assert.ok(!fs.existsSync(backup));
+  run('--uninstall', '--only', 'opencode');
+  assert.equal(fs.readFileSync(file, 'utf8'), own, 'never deletes a file that is not Honey\'s');
+});
+
+test('a linked rules file is set aside as a link, and its target is not written to', { skip: process.platform === 'win32' }, () => {
+  const { home, env, run } = sandbox();
+  const dir = path.join(env.XDG_CONFIG_HOME, 'opencode');
+  const target = path.join(home, 'dotfiles.md');
+  const file = path.join(dir, 'AGENTS.md');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(target, 'mine');
+  fs.symlinkSync(target, file);
+  run('--only', 'opencode');
+  assert.equal(fs.readFileSync(target, 'utf8'), 'mine');
+  assert.ok(fs.readFileSync(file, 'utf8').includes('Honey'));
+  run('--uninstall', '--only', 'opencode');
+  assert.equal(fs.readlinkSync(file), target);
+});
+
+test('every generated rules file is recognised as Honey\'s, so an update makes no backup', () => {
+  const { home, env } = sandbox();
+  const repo = path.join(home, 'repo');
+  fs.mkdirSync(repo);
+  const run = () => spawnSync(process.execPath, [path.join(ROOT, 'bin', 'install.js'), '--with-init', ...RULE_AGENTS.flatMap((a) => ['--only', a.id])], { env, cwd: repo, encoding: 'utf8' });
+  run();
+  assert.doesNotMatch(run().stdout, /saved as/);
+});
