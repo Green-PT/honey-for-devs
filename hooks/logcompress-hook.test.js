@@ -91,14 +91,19 @@ test("saved originals are for the user only, and never go to someone else's fold
 
   const dir = path.join(path.dirname(ccrDir), "old");
   fs.mkdirSync(dir, { mode: 0o755 });
-  const own = process.env.HONEY_CCR_DIR;
-  delete process.env.HONEY_CCR_DIR;
-  try { stash("x", dir, "a"); } finally { if (own !== undefined) process.env.HONEY_CCR_DIR = own; }
-  assert.strictEqual(mode(dir), 0o700, "a folder from an older version is closed");
-
+  fs.writeFileSync(path.join(dir, "a.json"), "x", { mode: 0o644 });
+  const chosen = process.env.HONEY_CCR_DIR;
   const { getuid } = process;
-  process.getuid = () => getuid() + 1;
-  try { assert.throws(() => stash("x", dir, "b"), /belongs to another user/); } finally { process.getuid = getuid; }
+  delete process.env.HONEY_CCR_DIR;
+  try {
+    stash("x", dir, "a");
+    assert.deepStrictEqual([mode(dir), mode(path.join(dir, "a.json"))], [0o700, 0o600], "what an older version left is closed");
+    process.getuid = () => getuid() + 1;
+    assert.throws(() => stash("x", dir, "b"), /belongs to another user/);
+  } finally {
+    process.getuid = getuid;
+    if (chosen !== undefined) process.env.HONEY_CCR_DIR = chosen;
+  }
   assert.ok(!fs.existsSync(path.join(dir, "b.json")));
 });
 

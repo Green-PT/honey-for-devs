@@ -32,12 +32,13 @@ const CRUSH_MIN_CHARS = 5000;
 function stash(text, dir, hash) {
   fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
   const me = process.getuid?.(); // undefined on Windows, where the temp folder is per user
-  if (me !== undefined) {
+  if (me !== undefined && !process.env.HONEY_CCR_DIR) { // a folder the user chose is up to them
     if (fs.lstatSync(dir).uid !== me || fs.statSync(dir).uid !== me) throw new Error(`${dir} belongs to another user`);
-    if (!process.env.HONEY_CCR_DIR) fs.chmodSync(dir, 0o700); // made readable by Honey 1.5.0 and older
+    fs.chmodSync(dir, 0o700); // made readable by Honey 1.5.0 and older
   }
   const file = path.join(dir, `${hash}.json`);
   fs.writeFileSync(file, text, { mode: 0o600 });
+  fs.chmodSync(file, 0o600); // the mode above only counts for a new file
   return file;
 }
 
