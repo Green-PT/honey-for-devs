@@ -35,9 +35,10 @@ const HOME = os.homedir();
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(HOME, ".claude");
 const CODEX_DIR = process.env.CODEX_HOME || path.join(HOME, ".codex");
 const OPENCODE_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, ".config"), "opencode");
-// How every generated rules file starts (frontmatter and comments, then the heading), and the
-// Mac app's "off" stub. The user's own file with Honey pasted in further down doesn't match.
-const HONEY_RULES = /^\uFEFF?\s*(?:---\r?\n[\s\S]*?\n---\s*)?(?:<!--(?:(?!-->)[\s\S])*-->\s*)*(?:# )?Honey \(I Shrunk the AI\)/;
+// How every rules file Honey ever generated starts (frontmatter and comments, then the heading)
+// and ends. Anything after that, or before it, is the user's.
+const HONEY_START = /^\uFEFF?\s*(?:---\r?\n(?:(?!---).*\n)*---\s*)?(?:<!--(?:(?!-->)[\s\S])*-->\s*)*(?:# )?Honey \(I Shrunk the AI\)/;
+const HONEY_END = /(?:`-x` stops on first failure\.|always right\) but ease off Lever 2\.)\s*$/;
 
 // ---- argv -----------------------------------------------------------------
 const argv = process.argv.slice(2);
@@ -102,32 +103,39 @@ function copy(srcRel, destAbs) {
   fs.copyFileSync(src, destAbs);
   note("  copy " + srcRel + " -> " + destAbs);
 }
-// Rules files (AGENTS.md and the like) sit where users keep their own. Install moves a file
-// that isn't Honey's to <file>.honey-backup first; uninstall only deletes Honey's copy and
-// puts the backup back.
-function isHoneyRules(p) {
+// Rules files (AGENTS.md and the like) sit where users keep their own. What isn't purely Honey's
+// is moved to <file>.honey-backup, never overwritten or deleted, and a file that was the user's
+// own comes back on uninstall. Moved, not copied: it can be a link into someone's dotfiles.
+// rulesKind: null (no file), "honey", "mixed" (Honey's with additions) or "own".
+function rulesKind(p) {
   try {
-    return HONEY_RULES.test(fs.readFileSync(p, "utf8"));
+    const body = fs.readFileSync(p, "utf8");
+    return !HONEY_START.test(body) ? "own" : HONEY_END.test(body) ? "honey" : "mixed";
   } catch (e) {
-    return e.code === "ENOENT" ? null : false;
+    return e.code === "ENOENT" ? null : "own";
   }
 }
+function setAside(p) {
+  let backup = p + ".honey-backup";
+  if (fs.existsSync(backup)) backup += "-" + Date.now();
+  if (!DRY) fs.renameSync(p, backup);
+  note((DRY ? "  [dry-run] " : "  ! ") + p + " has rules of your own: " + (DRY ? "would be " : "") + "saved as " + backup);
+}
 function copyRules(srcRel, dest) {
-  if (isHoneyRules(dest) === false) {
-    let backup = dest + ".honey-backup";
-    if (fs.existsSync(backup)) backup += "-" + Date.now();
-    if (!DRY) fs.renameSync(dest, backup); // moved, not copied: dest can be a link into someone's dotfiles
-    note((DRY ? "  [dry-run] " : "  ! ") + dest + " had your own rules: " + (DRY ? "would be " : "") + "saved as " + backup);
-  }
+  fs.accessSync(path.join(REPO, srcRel)); // before the user's file is touched
+  if (!["honey", null].includes(rulesKind(dest))) setAside(dest);
   copy(srcRel, dest);
 }
 function removeRules(p) {
-  const ours = isHoneyRules(p);
-  if (ours === false) return note("  kept " + p + " (not Honey's copy)");
-  if (!ours) return;
-  remove(p);
-  const backup = p + ".honey-backup";
-  if (!fs.existsSync(backup)) return;
+  const kind = rulesKind(p);
+  if (!kind) return;
+  if (kind === "own") return note("  kept " + p + " (not Honey's copy)");
+  if (kind === "mixed") setAside(p);
+  else remove(p);
+  const base = path.basename(p) + ".honey-backup"; // the names sort by age
+  const backup = fs.readdirSync(path.dirname(p)).filter((f) => f.startsWith(base)).sort().reverse()
+    .map((f) => path.join(path.dirname(p), f)).find((f) => rulesKind(f) === "own");
+  if (!backup) return;
   if (!DRY) fs.renameSync(backup, p);
   note((DRY ? "  [dry-run] restore " : "  restored ") + p + " from " + backup);
 }

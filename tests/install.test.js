@@ -120,6 +120,9 @@ test('opencode: the installed plugin compresses bash output, and only that', asy
   assert.deepEqual(JSON.parse(fs.readFileSync(saved, 'utf8')), JSON.parse(rows));
   assert.equal(await fire('bash', 'cat ' + saved), rows);
   assert.equal(await fire('read', 'x'), rows);
+  const cut = { output: rows, metadata: { truncated: true } };
+  await after({ tool: 'bash', args: { command: 'x' } }, cut);
+  assert.equal(cut.output, rows, 'output OpenCode already cut is left alone');
   run('--uninstall', '--only', 'opencode');
   assert.ok(!fs.existsSync(file) && !fs.existsSync(path.join(dir, 'honey')));
 });
@@ -207,6 +210,32 @@ test('a linked rules file is set aside as a link, and its target is not written 
   assert.ok(fs.readFileSync(file, 'utf8').includes('Honey'));
   run('--uninstall', '--only', 'opencode');
   assert.equal(fs.readlinkSync(file), target);
+});
+
+test('rules added to Honey\'s file are saved, on install and on uninstall', () => {
+  const { env, run } = sandbox();
+  const dir = path.join(env.XDG_CONFIG_HOME, 'opencode');
+  const file = path.join(dir, 'AGENTS.md');
+  const saved = () => fs.readdirSync(dir).filter((f) => f.includes('backup')).map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
+  for (const args of [[], ['--uninstall']]) {
+    run('--only', 'opencode');
+    fs.appendFileSync(file, '\n# Mine\nnever touch prod\n');
+    run('--only', 'opencode', ...args);
+  }
+  assert.ok(!fs.existsSync(file), 'Honey is off after uninstall');
+  assert.equal(saved().filter((s) => s.includes('never touch prod')).length, 2);
+
+  // A rule line further down is not the end of the frontmatter.
+  fs.writeFileSync(file, '---\ntitle: x\n---\nmine\n\n---\n\n' + fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8'));
+  run('--uninstall', '--only', 'opencode');
+  assert.match(fs.readFileSync(file, 'utf8'), /^mine$/m);
+});
+
+test('the npm package holds every file the installer copies', () => {
+  const { files } = read(path.join(ROOT, 'package.json'));
+  const { NAMES: HERMES } = require('../scripts/build-hermes-skills');
+  for (const src of [...RULE_AGENTS.map((a) => a.src), ...HERMES.map((n) => `.hermes/skills/${n}/SKILL.md`)])
+    assert.ok(files.some((f) => src === f || src.startsWith(f + '/')), src);
 });
 
 test('every generated rules file is recognised as Honey\'s, so an update makes no backup', () => {
