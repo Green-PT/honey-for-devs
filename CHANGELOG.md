@@ -3,6 +3,32 @@
 Every manifest carries the same version (`tests/versions.test.js` checks it). Releases are
 tagged on `main`.
 
+## 1.5.1 — 2026-12-29
+
+### Changed
+- Energy, CO₂e and water estimates weigh cached input at 0.10 instead of 0.05, the upper
+  bound SAEF v3.2.0 gives, because cached tokens are still read at every decode step.
+  Cache-heavy sessions show higher figures, at most double. Past sessions are
+  recalculated too; replies measured by GreenPT do not change.
+- Prices for Opus 5.6, Sonnet 5.6, GLM-5.4 and MiniMax M3, and GreenPT's current prices.
+
+### Fixed
+- The installer no longer loses your own files. An `AGENTS.md` or other rules file of your
+  own, or a Honey file you edited, is moved to `<file>.honey-backup`; your own comes
+  back on uninstall. A `settings.json` it can't parse is left alone.
+- The npm package holds the Hermes skills and the editor rule files the installer copies.
+- `honey restore` also works after a crash when another program has taken the session's
+  port, the local proxy checks its token before anything else, and Codex's `config.toml` is
+  private while it holds that token.
+- Model names from the server are checked before they go into config files, and the session
+  hook no longer runs a program that a repository's own git config names.
+- One very long line of output no longer slows the compressor down.
+- Originals of shortened output can only be read by you, and are never saved in a folder
+  that belongs to another user.
+- Bash output that Claude Code or OpenCode already shortened itself is left alone; the hook
+  only got part of it, so its counts and saved original were incomplete.
+- `honey-usage` reads OpenCode v2 sessions and counts a repeated Codex event once.
+
 ## 1.5.0 — 2026-12-19
 
 ### Added

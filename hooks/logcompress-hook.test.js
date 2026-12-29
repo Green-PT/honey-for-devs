@@ -11,12 +11,12 @@ const path = require("node:path");
 const HOOK = path.join(__dirname, "logcompress-hook.js");
 const ESO = path.join(__dirname, "..", "bin", "eso.js");
 
-function runHook(toolOutput, { mode = "full", command = "cat log" } = {}) {
+function runHook(toolOutput, { mode = "full", command = "cat log", response = {} } = {}) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "honey-gc-test-"));
   const ccrDir = path.join(tmp, "ccr");
   fs.writeFileSync(path.join(tmp, ".honey-active"), mode);
   const stdout = execFileSync("node", [HOOK], {
-    input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, tool_response: { stdout: toolOutput, stderr: "warn", interrupted: false } }),
+    input: JSON.stringify({ tool_name: "Bash", tool_input: { command }, tool_response: { stdout: toolOutput, stderr: "warn", interrupted: false, ...response } }),
     env: { ...process.env, CLAUDE_CONFIG_DIR: tmp, HONEY_CCR_DIR: ccrDir },
     encoding: "utf8",
   });
@@ -78,6 +78,35 @@ test("the outlier in a number column is always in the sample", () => {
   assert.match(note, /^1[5-9] of 120 rows shown \(first, last, a sample, each number column's lowest and highest\)\. By path: /);
 });
 
+test("output the client already shortened itself is left alone", () => {
+  const { stdout } = runHook(bigArrayJson, { response: { persistedOutputPath: "/x/full.txt", persistedOutputSize: 90000 } });
+  assert.strictEqual(stdout, "");
+});
+
+test("saved originals are for the user only, and never go to someone else's folder", { skip: process.platform === "win32" }, () => {
+  const { stash } = require("./shrink");
+  const mode = (p) => fs.statSync(p).mode & 0o777;
+  const { ccrDir } = runHook(bigArrayJson);
+  assert.deepStrictEqual([mode(ccrDir), mode(path.join(ccrDir, fs.readdirSync(ccrDir)[0]))], [0o700, 0o600]);
+
+  const dir = path.join(path.dirname(ccrDir), "old");
+  fs.mkdirSync(dir, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, "a.json"), "x", { mode: 0o644 });
+  const chosen = process.env.HONEY_CCR_DIR;
+  const { getuid } = process;
+  delete process.env.HONEY_CCR_DIR;
+  try {
+    stash("x", dir, "a");
+    assert.deepStrictEqual([mode(dir), mode(path.join(dir, "a.json"))], [0o700, 0o600], "what an older version left is closed");
+    process.getuid = () => getuid() + 1;
+    assert.throws(() => stash("x", dir, "b"), /belongs to another user/);
+  } finally {
+    process.getuid = getuid;
+    if (chosen !== undefined) process.env.HONEY_CCR_DIR = chosen;
+  }
+  assert.ok(!fs.existsSync(path.join(dir, "b.json")));
+});
+
 test("small output passes through untouched", () => {
   const { stdout } = runHook(JSON.stringify([{ a: 1 }, { a: 2 }]));
   assert.strictEqual(stdout, "");
@@ -122,6 +151,13 @@ test("grep output names each file once and loses nothing", () => {
   const back = view.split("\n").flatMap((l) => l === long + ":" ? [] : l.startsWith(" ") ? [long + (/^ \d+-/.test(l) ? "-" : ":") + l.slice(1)] : [l]);
   assert.strictEqual(back.join("\n"), raw, "the original can be rebuilt");
   assert.strictEqual(groupByFile("a.js:1:x\na.js:2:y\na.js:3:z"), null, "small output keeps its layout");
+});
+
+test("one very long line does not hang the hook", () => {
+  const { groupByFile } = require("./shrink");
+  const start = Date.now();
+  groupByFile(".".repeat(200000));
+  assert.ok(Date.now() - start < 1000);
 });
 
 test("random grep output mixed with plain lines can always be rebuilt", () => {

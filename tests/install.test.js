@@ -173,6 +173,134 @@ test('opencode: the installed plugin compresses bash output, and only that', asy
   assert.deepEqual(JSON.parse(fs.readFileSync(saved, 'utf8')), JSON.parse(rows));
   assert.equal(await fire('bash', 'cat ' + saved), rows);
   assert.equal(await fire('read', 'x'), rows);
+  const cut = { output: rows, metadata: { truncated: true } };
+  await after({ tool: 'bash', args: { command: 'x' } }, cut);
+  assert.equal(cut.output, rows, 'output OpenCode already cut is left alone');
   run('--uninstall', '--only', 'opencode');
   assert.ok(!fs.existsSync(file) && !fs.existsSync(path.join(dir, 'honey')));
+});
+
+// A full claude install with a stand-in `claude` on PATH, so no real agent runs.
+function claudeSandbox(settings) {
+  const box = sandbox();
+  const bin = path.join(box.home, 'bin');
+  fs.mkdirSync(bin);
+  fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\n', { mode: 0o755 });
+  box.env.PATH = bin;
+  const file = path.join(box.env.CLAUDE_CONFIG_DIR, 'settings.json');
+  fs.mkdirSync(box.env.CLAUDE_CONFIG_DIR);
+  fs.writeFileSync(file, settings);
+  return { ...box, file };
+}
+
+test('claude: the statusLine is added to settings.json that is empty or starts with a BOM', { skip: process.platform === 'win32' }, () => {
+  for (const [settings, kept] of [['', []], ['\uFEFF{"env":{"A":"1"}}', ['env']]]) {
+    const { run, file } = claudeSandbox(settings);
+    assert.equal(run('--only', 'claude').status, 0);
+    assert.deepEqual(Object.keys(read(file)), [...kept, 'statusLine']);
+  }
+});
+
+test('claude: an unparseable settings.json is left alone and reported', { skip: process.platform === 'win32' }, () => {
+  for (const settings of ['{\n  // mine\n  "env": {"A": "1"}\n}\n', '{"env":{"A":"1"},}']) {
+    const { run, file } = claudeSandbox(settings);
+    const out = run('--only', 'claude');
+    assert.equal(out.status, 1);
+    assert.match(out.stdout, /is not valid JSON, left alone/);
+    assert.equal(fs.readFileSync(file, 'utf8'), settings);
+  }
+});
+
+test('claude: uninstall takes the statusLine out of a settings.json with a BOM, and reports an unparseable one', { skip: process.platform === 'win32' }, () => {
+  const { env, run, file } = claudeSandbox('{"env":{"A":"1"}}');
+  run('--only', 'claude');
+  fs.writeFileSync(file, '\uFEFF' + fs.readFileSync(file, 'utf8'));
+  run('--uninstall', '--only', 'claude');
+  assert.deepEqual(read(file), { env: { A: '1' } });
+
+  const broken = '// mine\n{}';
+  fs.writeFileSync(file, broken);
+  const out = run('--uninstall', '--only', 'claude');
+  assert.equal(out.status, 0);
+  assert.match(out.stdout, /is not valid JSON, left alone/);
+  assert.equal(fs.readFileSync(file, 'utf8'), broken);
+  assert.ok(!fs.existsSync(path.join(env.CLAUDE_CONFIG_DIR, 'honey')));
+});
+
+test('your own rules files are backed up on install and come back on uninstall', () => {
+  const { env, run } = sandbox();
+  const dir = path.join(env.XDG_CONFIG_HOME, 'opencode');
+  const file = path.join(dir, 'AGENTS.md');
+  const backup = file + '.honey-backup';
+  const own = '# My rules\nUse tabs.\n\n# Honey (I Shrunk the AI)\npasted in by hand\n';
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, own);
+  assert.match(run('--only', 'opencode', '--dry-run').stdout, /would be saved as/);
+  assert.equal(fs.readFileSync(file, 'utf8'), own);
+
+  run('--only', 'opencode');
+  assert.equal(fs.readFileSync(backup, 'utf8'), own);
+  assert.ok(fs.readFileSync(file, 'utf8').startsWith('<!-- AUTO-GENERATED'));
+  run('--only', 'opencode'); // Honey's own copy needs no backup
+  assert.deepEqual(fs.readdirSync(dir).filter((f) => f.includes('backup')), ['AGENTS.md.honey-backup']);
+  run('--uninstall', '--only', 'opencode');
+  assert.equal(fs.readFileSync(file, 'utf8'), own);
+  assert.ok(!fs.existsSync(backup));
+  run('--uninstall', '--only', 'opencode');
+  assert.equal(fs.readFileSync(file, 'utf8'), own, 'never deletes a file that is not Honey\'s');
+});
+
+test('a linked rules file is set aside as a link, and its target is not written to', { skip: process.platform === 'win32' }, () => {
+  const { home, env, run } = sandbox();
+  const dir = path.join(env.XDG_CONFIG_HOME, 'opencode');
+  const target = path.join(home, 'dotfiles.md');
+  const file = path.join(dir, 'AGENTS.md');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(target, 'mine');
+  fs.symlinkSync(target, file);
+  run('--only', 'opencode');
+  assert.equal(fs.readFileSync(target, 'utf8'), 'mine');
+  assert.ok(fs.readFileSync(file, 'utf8').includes('Honey'));
+  run('--uninstall', '--only', 'opencode');
+  assert.equal(fs.readlinkSync(file), target);
+});
+
+test('rules added to Honey\'s file are saved, on install and on uninstall', () => {
+  const { env, run } = sandbox();
+  const dir = path.join(env.XDG_CONFIG_HOME, 'opencode');
+  const file = path.join(dir, 'AGENTS.md');
+  const saved = () => fs.readdirSync(dir).filter((f) => f.includes('backup')).map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
+  for (const args of [[], ['--uninstall']]) {
+    run('--only', 'opencode');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('## Intensity', '- never touch prod\n\n## Intensity'));
+    run('--only', 'opencode', ...args);
+  }
+  assert.ok(!fs.existsSync(file), 'Honey is off after uninstall');
+  assert.equal(saved().filter((s) => s.includes('never touch prod')).length, 2);
+
+  // A rule line further down is not the end of the frontmatter.
+  fs.writeFileSync(file, '---\ntitle: x\n---\nmine\n\n---\n\n' + fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8'));
+  run('--uninstall', '--only', 'opencode');
+  assert.match(fs.readFileSync(file, 'utf8'), /^mine$/m);
+});
+
+test('the npm package holds every file the installer copies', () => {
+  const { files } = read(path.join(ROOT, 'package.json'));
+  const { NAMES: HERMES } = require('../scripts/build-hermes-skills');
+  for (const src of [...RULE_AGENTS.map((a) => a.src), ...HERMES.map((n) => `.hermes/skills/${n}/SKILL.md`)])
+    assert.ok(files.some((f) => src === f || src.startsWith(f + '/')), src);
+});
+
+test('Honey\'s own rules files are recognised, so installing again makes no backup', () => {
+  const { home, env } = sandbox();
+  const repo = path.join(home, 'repo');
+  fs.mkdirSync(repo);
+  const run = () => spawnSync(process.execPath, [path.join(ROOT, 'bin', 'install.js'), '--with-init', ...RULE_AGENTS.flatMap((a) => ['--only', a.id])], { env, cwd: repo, encoding: 'utf8' });
+  run();
+  for (const a of RULE_AGENTS) { // a checkout on Windows
+    const f = path.join(repo, a.dest);
+    fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/\r?\n/g, '\r\n'));
+  }
+  fs.writeFileSync(path.join(repo, 'AGENTS.md'), '<!-- honey:mode=off -->\nHoney (I Shrunk the AI) is off.\n'); // the Mac app
+  assert.doesNotMatch(run().stdout, /saved as/);
 });

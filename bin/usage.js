@@ -113,7 +113,8 @@ function scanClaude(root) {
 }
 
 // Codex: model comes from turn_context (can change mid-file); usage from
-// token_count events' last_token_usage. cached_input_tokens is a subset of
+// token_count events' last_token_usage. Codex repeats an event without moving
+// total_token_usage, so those count once. cached_input_tokens is a subset of
 // input_tokens, so split it out to price cache reads at the cached rate.
 function scanCodex(root) {
   const recs = [];
@@ -125,6 +126,7 @@ function scanCodex(root) {
       continue;
     }
     let model = null;
+    let lastTotal;
     for (const line of text.split("\n")) {
       const isTurn = line.includes('"turn_context"');
       if (!isTurn && !line.includes('"token_count"')) continue;
@@ -141,6 +143,9 @@ function scanCodex(root) {
       }
       const l = p.info && p.info.last_token_usage;
       if (!l) continue;
+      const total = (p.info.total_token_usage || {}).total_tokens;
+      if (total !== undefined && total === lastTotal) continue;
+      lastTotal = total;
       const cached = l.cached_input_tokens || 0;
       recs.push({
         app: "codex",
@@ -162,12 +167,27 @@ function scanCodex(root) {
 // `reasoning` is billed as output.
 function scanOpencode(db) {
   if (!fs.existsSync(db)) return [];
-  let out;
-  try {
-    out = execFileSync("sqlite3", ["-readonly", "-json", db, "select data from message"], {
+  const q = (sql) =>
+    execFileSync("sqlite3", ["-readonly", "-json", db, sql], {
       encoding: "utf8",
       maxBuffer: 1 << 28,
     });
+  let out;
+  try {
+    // OpenCode v2 replaced `message` with `session_message`. The old table keeps its rows,
+    // and late v1 releases already have the new one while still writing to the old, so
+    // read both: a migrated message keeps its id and counts once.
+    const tables = new Set(
+      JSON.parse(q("select name from sqlite_master where type='table'") || "[]").map((r) => r.name),
+    );
+    const v2 = tables.has("session_message");
+    // Only the fields used here: a v2 row also holds the reply and its tool output.
+    const fields = ["role", "modelID", "model", "cost", "tokens", "time"].map((f) => `'${f}', json_extract(data, '$.${f}')`);
+    const from = (rest) => `select json_object(${fields.join(", ")}) as data from ${rest}`;
+    out = q([
+      v2 && from("session_message where type='assistant' and json_valid(data)"),
+      (tables.has("message") || !v2) && from("message where json_valid(data)" + (v2 ? " and id not in (select id from session_message)" : "")),
+    ].filter(Boolean).join(" union all "));
   } catch (e) {
     const why = e.code === "ENOENT" ? "sqlite3 not found" : String(e.message).split("\n")[0];
     process.stderr.write(`honey-usage: skipping opencode (${why})\n`);
@@ -182,11 +202,12 @@ function scanOpencode(db) {
     } catch {
       continue;
     }
-    if (d.role !== "assistant" || !d.tokens) continue;
+    // v2 keeps the role in the `type` column, so only v1 rows carry `role`.
+    if ((d.role && d.role !== "assistant") || !d.tokens) continue;
     const t = d.tokens;
     recs.push({
       app: "opencode",
-      model: d.modelID || "unknown",
+      model: d.modelID || (d.model && d.model.id) || "unknown",
       ts: (d.time && d.time.created) || null,
       input: t.input || 0,
       output: (t.output || 0) + (t.reasoning || 0),

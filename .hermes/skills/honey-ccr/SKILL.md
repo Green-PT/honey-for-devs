@@ -1,7 +1,7 @@
 ---
 name: honey-ccr
 description: "Compress-cache-retrieve huge array tool output."
-version: 1.5.0
+version: 1.5.1
 author: GreenPT
 license: MIT
 metadata:

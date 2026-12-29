@@ -109,6 +109,11 @@ the file, so an install could silently do nothing. For repo-scoped Honey,
 commit the root `AGENTS.md` instead (`node bin/install.js --only agents
 --with-init`) — OpenCode reads it natively.
 
+If you already have your own `AGENTS.md` (or another rules file) where Honey's goes, for
+any agent, the installer moves it to `AGENTS.md.honey-backup` and says so. The same goes
+for a Honey file you edited, or one from another version. Copy what you still want into
+the new file. Uninstall puts your own global one back.
+
 ## Option A7 — Atlassian Rovo CLI
 
 ```bash

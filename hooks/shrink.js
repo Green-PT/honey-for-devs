@@ -27,16 +27,24 @@ const { crush, strip } = require("../eso/ccr");
 const CRUSH_MIN_ITEMS = 20;
 const CRUSH_MIN_CHARS = 5000;
 
+// Command output can hold secrets, so only the user may read what is saved. /tmp is shared on
+// Linux: a folder someone else made there first is not used, and the caller keeps the original.
 function stash(text, dir, hash) {
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+  const me = process.getuid?.(); // undefined on Windows, where the temp folder is per user
+  if (me !== undefined && !process.env.HONEY_CCR_DIR) { // a folder the user chose is up to them
+    if (fs.lstatSync(dir).uid !== me || fs.statSync(dir).uid !== me) throw new Error(`${dir} belongs to another user`);
+    fs.chmodSync(dir, 0o700); // made readable by Honey 1.5.0 and older
+  }
   const file = path.join(dir, `${hash}.json`);
-  fs.writeFileSync(file, text);
+  fs.writeFileSync(file, text, { mode: 0o600 });
+  fs.chmodSync(file, 0o600); // the mode above only counts for a new file
   return file;
 }
 
 const GROUP_MIN_RUN = 3;
 const GROUP_MIN_SAVED = 200; // chars; below this a changed layout isn't worth it
-const FILE_PREFIX = /^([^\s:]*[/.][^\s:]*):/;
+const PREFIX = /^([^\s:]+):/; // a file when it has a / or a dot, checked apart: one regex for both is quadratic
 
 // `src/a.js:12:x` ×n → `src/a.js:` once, then ` 12:x` per line. grep -C context lines
 // (`src/a.js-13-y`) stay in their file's group.
@@ -44,7 +52,8 @@ function groupByFile(text) {
   const lines = text.split("\n");
   const out = [];
   for (let i = 0; i < lines.length; ) {
-    const file = lines[i].match(FILE_PREFIX)?.[1];
+    const prefix = lines[i].match(PREFIX)?.[1];
+    const file = prefix && /[/.]/.test(prefix) ? prefix : null;
     let j = i + 1;
     if (file) while (j < lines.length && (lines[j].startsWith(file + ":") ||
       (lines[j].startsWith(file + "-") && /^\d+-/.test(lines[j].slice(file.length + 1))))) j++;
@@ -136,4 +145,4 @@ function shorter(text, cmd, dir, who) {
   return `${view}\n[honey: ${dropped} repeated lines folded into ⟨×N⟩ marks; only their timestamps and ids differed. Full output: ${file} — grep it, don't read it whole]`;
 }
 
-module.exports = { shrink, groupByFile };
+module.exports = { shrink, groupByFile, stash };

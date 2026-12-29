@@ -89,7 +89,8 @@ const family = (id) => FAMILIES.findIndex((f) => id.toLowerCase().startsWith(f))
 const variant = (id) => /-(honey|caveman|ponytail)\b/.test(id);
 const chatModels = (ids) =>
   ids
-    .filter((id) => family(id) >= 0 && !/embed|rerank|ocr/i.test(id))
+    // An id ends up in config files, one of them a shell script: plain names only.
+    .filter((id) => /^[\w.:/-]+$/.test(id) && family(id) >= 0 && !/embed|rerank|ocr/i.test(id))
     .sort((a, b) => variant(a) - variant(b) || family(a) - family(b) || b.localeCompare(a, "en", { numeric: true }));
 
 async function listModels(key) {
@@ -387,10 +388,11 @@ function codexBegin({ url, token, model, catalog }) {
   const text = readText(file);
   const own = Object.fromEntries(CODEX_KEYS.map((k) => [k, tomlLine(text, k)]));
   const cfg = load();
-  save({ ...cfg, session: { ...cfg.session, codex: { ...own, table: (text.match(CODEX_TABLE) || [])[0] } } });
+  save({ ...cfg, session: { ...cfg.session, codex: { ...own, table: (text.match(CODEX_TABLE) || [])[0], pid: process.pid } } });
   if (text && !fs.existsSync(file + ".honey-backup")) fs.copyFileSync(file, file + ".honey-backup");
   const q = JSON.stringify;
   fs.mkdirSync(path.dirname(file), { recursive: true });
+  if (fs.existsSync(file)) fs.chmodSync(file, 0o600); // it gets the session's token, and `mode` below is for a new file
   fs.writeFileSync(file, codexSwap(text, {
     model: `model = ${q(model)}`,
     model_provider: 'model_provider = "greenpt"',
@@ -441,7 +443,7 @@ function claudeBegin({ url, token, slots }) {
   fs.mkdirSync(path.dirname(f.entry), { recursive: true });
   const meta = readObject(f.meta);
   const app = readObject(f.app);
-  save({ ...load(), session: { ...load().session, claude: { appliedId: meta.appliedId, mode: app.deploymentMode } } });
+  save({ ...load(), session: { ...load().session, claude: { appliedId: meta.appliedId, mode: app.deploymentMode, pid: process.pid } } });
   writeObject(f.entry, {
     inferenceProvider: "gateway",
     inferenceGatewayBaseUrl: url,
@@ -589,11 +591,12 @@ async function main() {
     // Follows `honey use`: the next request is on the key in use, and on its default
     // model when it doesn't have the one the agent asks for.
     const now = { key, token, model, models, aliases, base: BASE };
-    const server = await startProxy(async () => {
+    const current = async () => {
       const saved = !process.env.GREENPT_API_KEY && load().key;
       if (saved && saved !== now.key) Object.assign(now, await pickModel(saved), { key: saved });
       return now;
-    });
+    };
+    const server = await startProxy(Object.assign(current, { token }));
     const url = `http://127.0.0.1:${server.address().port}`;
     process.on("exit", () => (agent === "claude" ? claudeEnd(url) : codexEnd(token)));
     for (const sig of ["SIGHUP", "SIGTERM", "SIGINT"]) process.on(sig, () => process.exit(0));
@@ -608,10 +611,22 @@ async function main() {
     }
     console.log(JSON.stringify({ ready: agent, model, models }));
   } else if (cmd === "restore") {
-    const alive = (url) => url && fetch(url).then(() => true, () => false); // any answer: its session still runs
+    // Its session still runs when the process is there and answers. Not on an answer alone:
+    // after a crash another program can have the port. 1.5.0 and older saved no pid.
+    const running = (pid) => {
+      try {
+        return process.kill(pid, 0);
+      } catch {
+        return false; // gone, or another user's
+      }
+    };
+    const alive = (agent, url) => {
+      const { pid } = (load().session || {})[agent] || {};
+      return url && (!pid || running(pid)) && fetch(url, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false);
+    };
     const codex = (readText(AGENTS.codex.config()).match(CODEX_TABLE) || [""])[0].match(/base_url = "(.*?)"/);
-    if (!(await alive(codex && codex[1])) && codexEnd()) console.log("codex is back on your own setup.");
-    if (!(await alive(readObject(claudeFiles().entry).inferenceGatewayBaseUrl)) && claudeEnd()) console.log("claude is back on your own setup.");
+    if (!(await alive("codex", codex && codex[1])) && codexEnd()) console.log("codex is back on your own setup.");
+    if (!(await alive("claude", readObject(claudeFiles().entry).inferenceGatewayBaseUrl)) && claudeEnd()) console.log("claude is back on your own setup.");
   } else if (cmd === "setup") {
     const app = argv.shift();
     const target = SETUP.APPS[app];

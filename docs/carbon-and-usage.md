@@ -6,10 +6,10 @@ When Honey is active, the statusline also shows a live **CO₂e and water estima
 for the session and the **CO₂ saved** vs a no-Honey baseline:
 
 ```
-🍯 honey:full · 🌿 17.6g CO₂ · 💧 78mL (est. saved ~0.46g)
+🍯 honey:full · 🌿 26g CO₂ · 💧 137mL (est. saved ~0.46g)
 ```
 
-(Illustrative — an Opus session with 2k output tokens and 500k cache-read tokens.)
+(Illustrative — an Opus session with 2k output, 20k cache-write and 500k cache-read tokens.)
 
 **Method.** The token-based method of Llopis-Garcia (2026), *Accounting for purchased
 artificial intelligence inference in corporate greenhouse gas inventories: A token-based
@@ -19,14 +19,18 @@ method*, Sustainable Production and Consumption 70, 320–347,
 [SAEF dataset v3.2.0](https://doi.org/10.5281/zenodo.24460344) (CC BY 4.0):
 
 ```
-effective tokens = (output + 0.30 × (uncached input + cache writes) + 0.05 × cache reads) / 1.339
+effective tokens = (output + 0.30 × (uncached input + cache writes) + 0.10 × cache reads) / 1.339
 kg CO₂e          = effective/1e6 × inference footprint + billed/1e6 × training term
 water (mL)       = effective/1e3 × (on-site WUE + off-site EWIF) per 1k effective tokens
 ```
 
 - **Every token counts**, weighted by the compute it costs: output in full, fresh input
-  at 0.30, cached input at 0.05. In a cache-heavy agentic session, cache reads are most
+  at 0.30, cached input at 0.10. In a cache-heavy agentic session, cache reads are most
   of the footprint and output is a few percent.
+- **The cached-input weight is the top of its range.** SAEF v3.2.0 gives 0.02–0.10 with
+  0.05 as the central value, and no published measurement. We use 0.10, because a cached
+  token skips prefill but is still read at every decode step. Up to 1.5.0 Honey used 0.05,
+  so figures for cache-heavy sessions are up to twice as high now.
 - **Cradle-to-gate scope:** serving electricity (measured accelerator energy from the
   ML.ENERGY Leaderboard, plus host, idle and PUE uplifts), embodied hardware,
   data-centre construction, and the amortised final training run.
@@ -82,7 +86,7 @@ honey-usage --client codex,opencode --today  # scope by app and local day
 
 ```
 APP     MODEL          INPUT     OUTPUT        CACHE-R     CACHE-W       USD      CO2   WATER
-claude  claude-opus-5  85,540  4,296,591  1,814,741,458  44,864,917  $1295.62  59.80kg  256.1L
+claude  claude-opus-5  85,540  4,296,591  1,814,741,458  44,864,917  $1295.62  89.79kg  470.2L
 ...
 ```
 

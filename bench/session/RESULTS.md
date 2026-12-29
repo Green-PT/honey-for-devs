@@ -22,6 +22,10 @@ The last three overlap the others, so the list does not add up to 100%.
 
 `honey doctor` gives the same picture for your own machine, item by item.
 
+The energy shares below were computed with cached input weighed at 0.05. Honey has used
+0.10 since (see [carbon-and-usage.md](../../docs/carbon-and-usage.md)), so a new run gives
+content that is re-read from cache a larger share. Cost is not affected.
+
 ## How it is measured
 
 The replay walks each session request by request. The billed tokens of every request are

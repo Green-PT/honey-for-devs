@@ -1,6 +1,6 @@
 {
   "name": "honey-skill",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "Honey (I Shrunk the AI) — write less code and say less about it. A coding skill that cuts agent token cost across every major AI coding tool.",
   "license": "MIT",
   "repository": "github:Green-PT/honey-for-devs",
@@ -35,6 +35,15 @@
     "commands",
     ".claude-plugin",
     ".openclaw",
+    ".hermes",
+    ".cursor/rules",
+    ".windsurf/rules",
+    ".clinerules",
+    ".github/copilot-instructions.md",
+    ".kilo/rules",
+    ".kiro/steering",
+    ".qoder/rules",
+    ".agents/rules",
     "AGENTS.md",
     "bench/pricing.json"
   ],

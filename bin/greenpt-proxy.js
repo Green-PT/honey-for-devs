@@ -324,22 +324,23 @@ async function toResponses(evs, model, write, custom) {
 
 const digest = (s) => crypto.createHash("sha256").update(String(s)).digest();
 
-// Takes its options, or a function that returns them: the key can change while it runs.
+// Takes its options, or a function that returns them: the key can change while it runs. The
+// token doesn't; it is on the function, and checked before the function may use the key.
 function createProxy(options) {
   return http.createServer(async (req, res) => {
     const json = (status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
+    const got = req.headers["x-api-key"] || (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+    if (!options.token || !crypto.timingSafeEqual(digest(got), digest(options.token))) return json(401, { error: { type: "authentication_error", message: "invalid local token" } });
     let opts;
     try {
       opts = typeof options === "function" ? await options() : options;
     } catch (e) {
       return json(502, { error: { type: "upstream_error", message: e.message } });
     }
-    const { key, token, model, models = [], aliases = {}, base = DEFAULT_BASE } = opts;
-    const got = req.headers["x-api-key"] || (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-    if (!crypto.timingSafeEqual(digest(got), digest(token))) return json(401, { error: { type: "authentication_error", message: "invalid local token" } });
+    const { key, model, models = [], aliases = {}, base = DEFAULT_BASE } = opts;
 
     const url = req.url.split("?")[0].replace(/\/+$/, "");
     if (req.method === "GET" && url.endsWith("/models")) {

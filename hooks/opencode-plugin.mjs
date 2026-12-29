@@ -16,6 +16,7 @@ export default async function honey({ directory }) {
     "tool.execute.after": async (input, output) => {
       try {
         if (input.tool !== "bash" || !state.agentOn(rules, directory)) return;
+        if (output.metadata?.truncated) return; // OpenCode cut it and saved the full output itself
         const who = { agent: "opencode", session: input.sessionID };
         output.output = shrinker.shrink(output.output, input.args?.command, dir, who) ?? output.output;
       } catch {} // fail open — keep the original output
