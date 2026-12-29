@@ -46,9 +46,10 @@ function repoMap(cwd) {
   if (!cwd || process.env.HONEY_MAP === "0") return "";
   var out;
   try {
-    // fsmonitor off: a repository's own config can name a program there for git to run.
+    // A repository's own config can name programs for git to run: no fsmonitor, no fetching.
     out = require("child_process").execFileSync("git", ["-c", "core.fsmonitor=false", "-C", cwd, "ls-files", "-s"], {
       encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 1000, maxBuffer: 64 << 20,
+      env: Object.assign({}, process.env, { GIT_NO_LAZY_FETCH: "1" }),
     });
   } catch (e) {
     return "";
