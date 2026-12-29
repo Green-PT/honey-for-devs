@@ -3,7 +3,7 @@
 Every manifest carries the same version (`tests/versions.test.js` checks it). Releases are
 tagged on `main`.
 
-## Unreleased
+## 1.5.1 — 2026-12-29
 
 ### Changed
 - Energy, CO₂e and water estimates weigh cached input at 0.10 instead of 0.05, the upper
