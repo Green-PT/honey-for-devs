@@ -159,7 +159,13 @@ test('session: killed outright, `honey restore` undoes it, and only once', async
   const { p, ended } = await session(t, h, env);
   p.kill('SIGKILL');
   await ended;
-  assert.match(fs.readFileSync(file, 'utf8'), /greenpt/);
+  const left = fs.readFileSync(file, 'utf8');
+  assert.match(left, /greenpt/);
+  if (!WIN) assert.equal(fs.statSync(file).mode & 0o777, 0o600, 'it holds the token');
+  // Another program on the port the session had is not the session.
+  const other = require('http').createServer((q, r) => r.end('hi'));
+  await new Promise((r) => other.listen(Number(left.match(/127\.0\.0\.1:(\d+)/)[1]), '127.0.0.1', r));
+  t.after(() => (other.closeAllConnections(), other.close()));
   const restore = () => new Promise((r) => spawn(process.execPath, [path.join(__dirname, '../bin/honey.js'), 'restore'], { env }).on('exit', r));
   await restore();
   assert.equal(fs.readFileSync(file, 'utf8'), 'model = "gpt-x"\n');

@@ -252,3 +252,16 @@ test('a request without tools carries no tool_choice, in either dialect', async 
   const kept = await post('/v1/responses', { input: 'x', tools: [{ type: 'function', name: 'f', parameters: {} }], tool_choice: 'auto' });
   assert.deepEqual([kept.tools.length, kept.tool_choice], [1, 'auto']);
 });
+
+test('without the token nothing happens: options that use the key are not asked for', async (t) => {
+  let asked = 0;
+  const proxy = createProxy(Object.assign(async () => { asked++; throw new Error('upstream detail'); }, { token: 't' }));
+  const url = await listen(proxy);
+  const open = createProxy(async () => ({ key: 'k' })); // no token given: closed, not open
+  const openUrl = await listen(open);
+  t.after(() => (proxy.close(), open.close()));
+  const status = async (u, authorization) => (await fetch(u + '/v1/models', { headers: { authorization } })).status;
+  assert.deepEqual([await status(url, ''), await status(url, 'Bearer x'), asked], [401, 401, 0]);
+  assert.deepEqual([await status(url, 'Bearer t'), asked], [502, 1]);
+  assert.deepEqual([await status(openUrl, ''), await status(openUrl, 'Bearer undefined')], [401, 401]);
+});

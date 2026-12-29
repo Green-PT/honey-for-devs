@@ -10,7 +10,7 @@ const http = require('http');
 const { spawn, execFile } = require('child_process');
 
 const BIN = path.join(__dirname, '../bin/honey.js');
-const MODELS = { plan: ['deepseek-v4.1-flash', 'glm-5.3-flash'], plan2: ['glm-5.3-flash'], api: ['gpt-oss-120b', 'kimi-k3', 'glm-5.3-flash', 'mistral-small', 'bge-m3', 'deepseek-ocr'], odd: ['gpt-oss-120b', 'bge-m3'],
+const MODELS = { hostile: ['glm-5.3-flash', 'glm-9$(>x)', 'glm-9 x', 'glm-9\nx', 'glm-9"'], plan: ['deepseek-v4.1-flash', 'glm-5.3-flash'], plan2: ['glm-5.3-flash'], api: ['gpt-oss-120b', 'kimi-k3', 'glm-5.3-flash', 'mistral-small', 'bge-m3', 'deepseek-ocr'], odd: ['gpt-oss-120b', 'bge-m3'],
   // what a pay-as-you-go key listed on 2026-12-19
   apiAll: ['deepseek-v4-flash-0731', 'deepseek-v4.1-flash', 'deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash-1214', 'deepseek-v4.1-flash-1214-honey', 'glm-5.2', 'glm-5.2-caveman', 'glm-5.2-caveman-lite', 'glm-5.2-caveman-ultra', 'glm-5.2-honey', 'glm-5.2-honey-lite', 'glm-5.2-honey-ultra', 'glm-5.2-ponytail', 'glm-5.2-ponytail-lite', 'glm-5.2-ponytail-ultra', 'glm-5.3', 'glm-5.3-flash', 'glm-5.3-flash-honey', 'glm-5.3-honey', 'kimi-k2.6', 'kimi-k2.7-code', 'kimi-k3', 'kimi-k3.1-pro', 'kimi-k3.1-pro-honey'] };
 
@@ -43,6 +43,7 @@ test('only GLM, DeepSeek and Kimi chat models are offered', async (t) => {
   const { honey } = await setup(t);
   const models = async (k) => JSON.parse((await honey(['check', '--json'], k)).out).models;
   assert.deepEqual(await models('api'), ['glm-5.3-flash', 'kimi-k3']);
+  assert.deepEqual(await models('hostile'), ['glm-5.3-flash'], 'an id ends up in a shell file');
   const all = await models('apiAll');
   assert.equal(all.length, 24);
   assert.deepEqual(all.slice(0, 11), ['deepseek-v4.1-flash-1214', 'deepseek-v4.1-flash-1017', 'deepseek-v4.1-flash', 'deepseek-v4-flash-0731', 'glm-5.3-flash', 'glm-5.3', 'glm-5.2', 'kimi-k3.1-pro', 'kimi-k3', 'kimi-k2.7-code', 'kimi-k2.6'], 'every plain model fits in Claude, newest first');
