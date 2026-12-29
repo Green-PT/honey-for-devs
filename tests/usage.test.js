@@ -322,6 +322,8 @@ test("unit: dollars() rates and cache multipliers mirror bench/pricing.json", ()
   close(dollars("claude-opus-5", { cache_write: 1e6 }), 5.0 * 1.25); // _default multiplier
   close(dollars("gpt-5.5", { cache_write: 1e6 }), 5.0 * 1.0); // row's own multiplier
   close(dollars("glm-5.3-flash", { input: 1e6 }), 0.11 * 1.0704); // GreenPT lists euros
+  close(dollars("claude-opus-5-6", { input: 1e6, cache_read: 1e6 }), 4.0 + 0.2); // not "opus-5" ($5 + $0.50)
+  close(dollars("claude-sonnet-5-6", { cache_read: 1e6 }), 0.1);
   const big = { input: 1000, cache_read: 100000, output: 1000 }; // one Haiku 5.5 request over 100K: 5x
   close(dollars("claude-haiku-5-5", big) + longExtra("claude-haiku-5-5", big), 5 * dollars("claude-haiku-5-5", big));
   assert.equal(longExtra("claude-haiku-5-5", { input: 99000, output: 1000 }), 0);
