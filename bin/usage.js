@@ -181,9 +181,12 @@ function scanOpencode(db) {
       JSON.parse(q("select name from sqlite_master where type='table'") || "[]").map((r) => r.name),
     );
     const v2 = tables.has("session_message");
+    // Only the fields used here: a v2 row also holds the reply and its tool output.
+    const fields = ["role", "modelID", "model", "cost", "tokens", "time"].map((f) => `'${f}', json_extract(data, '$.${f}')`);
+    const from = (rest) => `select json_object(${fields.join(", ")}) as data from ${rest}`;
     out = q([
-      v2 && "select data from session_message where type='assistant'",
-      (tables.has("message") || !v2) && "select data from message" + (v2 ? " where id not in (select id from session_message)" : ""),
+      v2 && from("session_message where type='assistant' and json_valid(data)"),
+      (tables.has("message") || !v2) && from("message where json_valid(data)" + (v2 ? " and id not in (select id from session_message)" : "")),
     ].filter(Boolean).join(" union all "));
   } catch (e) {
     const why = e.code === "ENOENT" ? "sqlite3 not found" : String(e.message).split("\n")[0];

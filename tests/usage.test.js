@@ -49,6 +49,7 @@ before(() => {
   const v2 = (id, type, d) => `INSERT INTO session_message VALUES('${id}','s1','${type}',0,0,0,'${JSON.stringify(d)}');`;
   const v2Row = (id, output) =>
     v2(id, "assistant", {
+      content: [{ type: "text", text: "not read" }],
       cost: 0.25,
       tokens: { input: 300, output, reasoning: 3, cache: { write: 0, read: 40 } },
       model: { id: "glm-5.3", providerID: "x" },
@@ -162,7 +163,7 @@ test("OpenCode 1.17: an empty session_message does not hide the messages in the 
   fs.mkdirSync(path.join(dir, "opencode"));
   const db = path.join(dir, "opencode", "opencode.db");
   fs.copyFileSync(path.join(dataDir, "opencode", "opencode.db"), db);
-  execFileSync("sqlite3", [db, "CREATE TABLE session_message(id text primary key, type text not null, data text not null);"]);
+  execFileSync("sqlite3", [db, "CREATE TABLE session_message(id text primary key, type text not null, data text not null); INSERT INTO message VALUES('broken','s1',0,0,'{');"]);
   const read = (home) => rowsJson(["--client", "opencode"], { XDG_DATA_HOME: home }).rows;
   assert.ok(read(dir).length > 0);
   assert.deepEqual(read(dir), read(dataDir));
