@@ -35,10 +35,10 @@ const HOME = os.homedir();
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(HOME, ".claude");
 const CODEX_DIR = process.env.CODEX_HOME || path.join(HOME, ".codex");
 const OPENCODE_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, ".config"), "opencode");
-// How every rules file Honey ever generated starts (frontmatter and comments, then the heading)
-// and ends. Anything after that, or before it, is the user's.
-const HONEY_START = /^\uFEFF?\s*(?:---\r?\n(?:(?!---).*\n)*---\s*)?(?:<!--(?:(?!-->)[\s\S])*-->\s*)*(?:# )?Honey \(I Shrunk the AI\)/;
-const HONEY_END = /(?:`-x` stops on first failure\.|always right\) but ease off Lever 2\.)\s*$/;
+// How every rules file Honey ever generated starts: frontmatter and comments, then the heading.
+const HONEY_START = /^\uFEFF?\s*(?:---\n(?:(?!---).*\n)*---\s*)?(?:<!--(?:(?!-->)[\s\S])*-->\s*)*(?:# )?Honey \(I Shrunk the AI\)/;
+// What the Mac app puts there while Honey is off.
+const HONEY_OFF = /^<!-- honey:mode=off -->\s*Honey \(I Shrunk the AI\) is off\.\s*$/;
 
 // ---- argv -----------------------------------------------------------------
 const argv = process.argv.slice(2);
@@ -103,14 +103,17 @@ function copy(srcRel, destAbs) {
   fs.copyFileSync(src, destAbs);
   note("  copy " + srcRel + " -> " + destAbs);
 }
-// Rules files (AGENTS.md and the like) sit where users keep their own. What isn't purely Honey's
-// is moved to <file>.honey-backup, never overwritten or deleted, and a file that was the user's
-// own comes back on uninstall. Moved, not copied: it can be a link into someone's dotfiles.
-// rulesKind: null (no file), "honey", "mixed" (Honey's with additions) or "own".
-function rulesKind(p) {
+// Rules files (AGENTS.md and the like) sit where users keep their own. Only an exact copy of
+// Honey's is overwritten or deleted. Anything else is moved to <file>.honey-backup, and a file
+// that was the user's own comes back on uninstall. Moved, not copied: it can be a link into
+// someone's dotfiles.
+// rulesKind: null (no file), "honey", "changed" (Honey's, edited or from another version) or "own".
+function rulesKind(p, srcRel) {
+  const text = (f) => fs.readFileSync(f, "utf8").replace(/\r\n/g, "\n");
   try {
-    const body = fs.readFileSync(p, "utf8");
-    return !HONEY_START.test(body) ? "own" : HONEY_END.test(body) ? "honey" : "mixed";
+    const body = text(p);
+    if (HONEY_OFF.test(body) || body === text(path.join(REPO, srcRel))) return "honey";
+    return HONEY_START.test(body) ? "changed" : "own";
   } catch (e) {
     return e.code === "ENOENT" ? null : "own";
   }
@@ -119,22 +122,22 @@ function setAside(p) {
   let backup = p + ".honey-backup";
   if (fs.existsSync(backup)) backup += "-" + Date.now();
   if (!DRY) fs.renameSync(p, backup);
-  note((DRY ? "  [dry-run] " : "  ! ") + p + " has rules of your own: " + (DRY ? "would be " : "") + "saved as " + backup);
+  note((DRY ? "  [dry-run] " : "  ! ") + p + " is not this version's copy of Honey's rules: " + (DRY ? "would be " : "") + "saved as " + backup);
 }
 function copyRules(srcRel, dest) {
   fs.accessSync(path.join(REPO, srcRel)); // before the user's file is touched
-  if (!["honey", null].includes(rulesKind(dest))) setAside(dest);
+  if (!["honey", null].includes(rulesKind(dest, srcRel))) setAside(dest);
   copy(srcRel, dest);
 }
 function removeRules(p) {
-  const kind = rulesKind(p);
+  const kind = rulesKind(p, "AGENTS.md");
   if (!kind) return;
   if (kind === "own") return note("  kept " + p + " (not Honey's copy)");
-  if (kind === "mixed") setAside(p);
+  if (kind === "changed") setAside(p);
   else remove(p);
   const base = path.basename(p) + ".honey-backup"; // the names sort by age
   const backup = fs.readdirSync(path.dirname(p)).filter((f) => f.startsWith(base)).sort().reverse()
-    .map((f) => path.join(path.dirname(p), f)).find((f) => rulesKind(f) === "own");
+    .map((f) => path.join(path.dirname(p), f)).find((f) => rulesKind(f, "AGENTS.md") === "own");
   if (!backup) return;
   if (!DRY) fs.renameSync(backup, p);
   note((DRY ? "  [dry-run] restore " : "  restored ") + p + " from " + backup);

@@ -110,9 +110,9 @@ commit the root `AGENTS.md` instead (`node bin/install.js --only agents
 --with-init`) — OpenCode reads it natively.
 
 If you already have your own `AGENTS.md` (or another rules file) where Honey's goes, for
-any agent, the installer moves it to `AGENTS.md.honey-backup` and says so. The same goes for Honey's
-file with rules you added. Copy what you still want into the new file. Uninstall puts your
-own global one back.
+any agent, the installer moves it to `AGENTS.md.honey-backup` and says so. The same goes
+for a Honey file you edited, or one from another version. Copy what you still want into
+the new file. Uninstall puts your own global one back.
 
 ## Option B — One-line installer (all agents)
 

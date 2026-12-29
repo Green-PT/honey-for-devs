@@ -14,7 +14,7 @@ tagged on `main`.
 
 ### Fixed
 - The installer no longer loses your own files. An `AGENTS.md` or other rules file of your
-  own, or Honey's with rules you added, is moved to `<file>.honey-backup`; your own comes
+  own, or a Honey file you edited, is moved to `<file>.honey-backup`; your own comes
   back on uninstall. A `settings.json` it can't parse is left alone.
 - The npm package holds the Hermes skills and the editor rule files the installer copies.
 - `honey restore` also works after a crash when another program has taken the session's

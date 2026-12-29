@@ -188,7 +188,7 @@ test('your own rules files are backed up on install and come back on uninstall',
   run('--only', 'opencode');
   assert.equal(fs.readFileSync(backup, 'utf8'), own);
   assert.ok(fs.readFileSync(file, 'utf8').startsWith('<!-- AUTO-GENERATED'));
-  run('--only', 'opencode'); // an update: Honey's own copy needs no backup
+  run('--only', 'opencode'); // Honey's own copy needs no backup
   assert.deepEqual(fs.readdirSync(dir).filter((f) => f.includes('backup')), ['AGENTS.md.honey-backup']);
   run('--uninstall', '--only', 'opencode');
   assert.equal(fs.readFileSync(file, 'utf8'), own);
@@ -219,7 +219,7 @@ test('rules added to Honey\'s file are saved, on install and on uninstall', () =
   const saved = () => fs.readdirSync(dir).filter((f) => f.includes('backup')).map((f) => fs.readFileSync(path.join(dir, f), 'utf8'));
   for (const args of [[], ['--uninstall']]) {
     run('--only', 'opencode');
-    fs.appendFileSync(file, '\n# Mine\nnever touch prod\n');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('## Intensity', '- never touch prod\n\n## Intensity'));
     run('--only', 'opencode', ...args);
   }
   assert.ok(!fs.existsSync(file), 'Honey is off after uninstall');
@@ -238,11 +238,16 @@ test('the npm package holds every file the installer copies', () => {
     assert.ok(files.some((f) => src === f || src.startsWith(f + '/')), src);
 });
 
-test('every generated rules file is recognised as Honey\'s, so an update makes no backup', () => {
+test('Honey\'s own rules files are recognised, so installing again makes no backup', () => {
   const { home, env } = sandbox();
   const repo = path.join(home, 'repo');
   fs.mkdirSync(repo);
   const run = () => spawnSync(process.execPath, [path.join(ROOT, 'bin', 'install.js'), '--with-init', ...RULE_AGENTS.flatMap((a) => ['--only', a.id])], { env, cwd: repo, encoding: 'utf8' });
   run();
+  for (const a of RULE_AGENTS) { // a checkout on Windows
+    const f = path.join(repo, a.dest);
+    fs.writeFileSync(f, fs.readFileSync(f, 'utf8').replace(/\r?\n/g, '\r\n'));
+  }
+  fs.writeFileSync(path.join(repo, 'AGENTS.md'), '<!-- honey:mode=off -->\nHoney (I Shrunk the AI) is off.\n'); // the Mac app
   assert.doesNotMatch(run().stdout, /saved as/);
 });
