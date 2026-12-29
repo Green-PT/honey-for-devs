@@ -156,6 +156,18 @@ test("OpenCode v2: reads session_message, takes the model from model.id", (t) =>
   close(r.usd, 0.25); // embedded cost wins
 });
 
+test("OpenCode 1.17: an empty session_message does not hide the messages in the old table", (t) => {
+  if (!HAS_SQLITE) return t.skip("no sqlite3");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "honey-usage-"));
+  fs.mkdirSync(path.join(dir, "opencode"));
+  const db = path.join(dir, "opencode", "opencode.db");
+  fs.copyFileSync(path.join(dataDir, "opencode", "opencode.db"), db);
+  execFileSync("sqlite3", [db, "CREATE TABLE session_message(id text primary key, type text not null, data text not null);"]);
+  const read = (home) => rowsJson(["--client", "opencode"], { XDG_DATA_HOME: home }).rows;
+  assert.ok(read(dir).length > 0);
+  assert.deepEqual(read(dir), read(dataDir));
+});
+
 test("OpenCode v2: migrated rows count once when both tables hold them", (t) => {
   if (!HAS_SQLITE) return t.skip("no sqlite3");
   const { rows } = rowsJson(["--client", "opencode"], { XDG_DATA_HOME: bothDir });

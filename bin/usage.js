@@ -174,17 +174,17 @@ function scanOpencode(db) {
     });
   let out;
   try {
-    // OpenCode v2 replaced `message` with `session_message`; the legacy table
-    // stops at the migration. Read exactly one: migrated rows are in both, so
-    // reading both counts them twice.
+    // OpenCode v2 replaced `message` with `session_message`. The old table keeps its rows,
+    // and late v1 releases already have the new one while still writing to the old, so
+    // read both: a migrated message keeps its id and counts once.
     const tables = new Set(
       JSON.parse(q("select name from sqlite_master where type='table'") || "[]").map((r) => r.name),
     );
-    out = q(
-      tables.has("session_message")
-        ? "select data from session_message where type='assistant'"
-        : "select data from message",
-    );
+    const v2 = tables.has("session_message");
+    out = q([
+      v2 && "select data from session_message where type='assistant'",
+      (tables.has("message") || !v2) && "select data from message" + (v2 ? " where id not in (select id from session_message)" : ""),
+    ].filter(Boolean).join(" union all "));
   } catch (e) {
     const why = e.code === "ENOENT" ? "sqlite3 not found" : String(e.message).split("\n")[0];
     process.stderr.write(`honey-usage: skipping opencode (${why})\n`);
