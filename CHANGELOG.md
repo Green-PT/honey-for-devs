@@ -10,6 +10,17 @@ tagged on `main`.
   bound SAEF v3.2.0 gives, because cached tokens are still read at every decode step.
   Cache-heavy sessions show higher figures, at most double. Past sessions are
   recalculated too; replies measured by GreenPT do not change.
+- Prices for Opus 5.6, Sonnet 5.6, GLM-5.4 and MiniMax M3, and GreenPT's current prices.
+
+### Fixed
+- The installer no longer loses your own files. An `AGENTS.md` or other rules file that
+  isn't Honey's is moved to `<file>.honey-backup` and comes back on uninstall, and a
+  `settings.json` it can't parse is left alone.
+- Originals of shortened output can only be read by you, and are never saved in a folder
+  that belongs to another user.
+- Bash output that Claude Code already shortened itself is left alone; the hook only got
+  part of it, so its counts and saved original were incomplete.
+- `honey-usage` reads OpenCode v2 sessions and counts a repeated Codex event once.
 
 ## 1.5.0 — 2026-12-19
 
