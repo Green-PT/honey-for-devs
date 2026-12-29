@@ -44,7 +44,7 @@ function stash(text, dir, hash) {
 
 const GROUP_MIN_RUN = 3;
 const GROUP_MIN_SAVED = 200; // chars; below this a changed layout isn't worth it
-const FILE_PREFIX = /^([^\s:]*[/.][^\s:]*):/;
+const PREFIX = /^([^\s:]+):/; // a file when it has a / or a dot, checked apart: one regex for both is quadratic
 
 // `src/a.js:12:x` ×n → `src/a.js:` once, then ` 12:x` per line. grep -C context lines
 // (`src/a.js-13-y`) stay in their file's group.
@@ -52,7 +52,8 @@ function groupByFile(text) {
   const lines = text.split("\n");
   const out = [];
   for (let i = 0; i < lines.length; ) {
-    const file = lines[i].match(FILE_PREFIX)?.[1];
+    const prefix = lines[i].match(PREFIX)?.[1];
+    const file = prefix && /[/.]/.test(prefix) ? prefix : null;
     let j = i + 1;
     if (file) while (j < lines.length && (lines[j].startsWith(file + ":") ||
       (lines[j].startsWith(file + "-") && /^\d+-/.test(lines[j].slice(file.length + 1))))) j++;

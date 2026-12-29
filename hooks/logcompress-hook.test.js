@@ -153,6 +153,13 @@ test("grep output names each file once and loses nothing", () => {
   assert.strictEqual(groupByFile("a.js:1:x\na.js:2:y\na.js:3:z"), null, "small output keeps its layout");
 });
 
+test("one very long line does not hang the hook", () => {
+  const { groupByFile } = require("./shrink");
+  const start = Date.now();
+  groupByFile(".".repeat(200000));
+  assert.ok(Date.now() - start < 1000);
+});
+
 test("random grep output mixed with plain lines can always be rebuilt", () => {
   const { groupByFile } = require("./shrink");
   let seed = 1;
