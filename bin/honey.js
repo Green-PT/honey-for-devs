@@ -622,7 +622,7 @@ async function main() {
     };
     const alive = (agent, url) => {
       const { pid } = (load().session || {})[agent] || {};
-      return url && (!pid || running(pid)) && fetch(url).then(() => true, () => false);
+      return url && (!pid || running(pid)) && fetch(url, { signal: AbortSignal.timeout(2000) }).then(() => true, () => false);
     };
     const codex = (readText(AGENTS.codex.config()).match(CODEX_TABLE) || [""])[0].match(/base_url = "(.*?)"/);
     if (!(await alive("codex", codex && codex[1])) && codexEnd()) console.log("codex is back on your own setup.");
