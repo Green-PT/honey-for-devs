@@ -69,15 +69,24 @@ test('rovo: detect the CLI home and install only the portable core skill', () =>
   assert.deepEqual(fs.readdirSync(dir), ['notes.md']);
 });
 
-test('rovo: preserve local changes on reinstall and uninstall', () => {
+test('rovo: an older or edited copy is updated and saved as a backup, a skill of their own comes back', () => {
   const { home, run } = sandbox();
   const skill = path.join(home, '.rovo', 'skills', 'honey', 'SKILL.md');
   assert.equal(run('--only', 'rovo').status, 0);
+  const current = fs.readFileSync(skill, 'utf8');
   fs.appendFileSync(skill, '\nLocal edits.');
-  const edited = fs.readFileSync(skill, 'utf8');
-  assert.match(run('--only', 'rovo').stdout, /kept/);
+  run('--only', 'rovo');
+  assert.equal(fs.readFileSync(skill, 'utf8'), current);
+  assert.equal(fs.readFileSync(skill + '.honey-backup', 'utf8'), current + '\nLocal edits.');
+
+  const own = '---\nname: honey\n---\nAll about beekeeping.\n';
+  fs.writeFileSync(skill, own);
+  run('--only', 'rovo');
+  assert.equal(fs.readFileSync(skill, 'utf8'), current);
+  run('--uninstall', '--only', 'rovo');
+  assert.equal(fs.readFileSync(skill, 'utf8'), own);
   assert.match(run('--uninstall', '--only', 'rovo').stdout, /kept/);
-  assert.equal(fs.readFileSync(skill, 'utf8'), edited);
+  assert.equal(fs.readFileSync(skill, 'utf8'), own);
 });
 
 test('rovo: skip an occupied skills path on install and uninstall', () => {

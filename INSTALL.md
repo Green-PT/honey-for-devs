@@ -94,7 +94,8 @@ Global, no per-repo step: copies the root `AGENTS.md` to
 `~/.config/opencode/AGENTS.md`, which OpenCode loads as always-on instructions in
 every project, and the canonical [`skills/`](skills/) as native SKILL.md packages
 in `~/.config/opencode/skills/` — the core `honey` skill plus the companions.
-Restart OpenCode, then verify it actually loaded:
+The output compressor goes in `~/.config/opencode/plugins/honey.js` and works in OpenCode 2
+and in OpenCode 1 from 1.18.28. Restart OpenCode, then verify the skills actually loaded:
 
 ```bash
 opencode debug skill     # lists honey + companions and the path each came from
@@ -120,12 +121,11 @@ the new file. Uninstall puts your own global one back.
 node bin/install.js --only rovo
 ```
 
-This copies the portable core skill to `~/.rovo/skills/honey/SKILL.md` for
-the standalone `rovo` CLI. It leaves shared skills, project instructions and
-hooks alone. To uninstall, run `node bin/install.js --uninstall --only rovo`.
-It removes the file only if it still matches the bundled copy. Both commands
-skip symlinks and different copies, including older versions. Move those aside
-before upgrading.
+This copies the portable core skill to `~/.rovo/skills/honey/SKILL.md` for the
+standalone `rovo` CLI, the successor of Rovo Dev CLI. It leaves project instructions and
+hooks alone, and skips a skill folder that is a link to another agent's copy. Run it again
+to update; a copy you edited is saved as `SKILL.md.honey-backup` first. To uninstall, run
+`node bin/install.js --uninstall --only rovo`.
 
 ## Option B — One-line installer (all agents)
 

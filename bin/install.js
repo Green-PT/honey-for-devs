@@ -130,15 +130,15 @@ function copyRules(srcRel, dest) {
   if (!["honey", null].includes(rulesKind(dest, srcRel))) setAside(dest);
   copy(srcRel, dest);
 }
-function removeRules(p) {
-  const kind = rulesKind(p, "AGENTS.md");
+function removeRules(p, srcRel = "AGENTS.md") {
+  const kind = rulesKind(p, srcRel);
   if (!kind) return;
   if (kind === "own") return note("  kept " + p + " (not Honey's copy)");
   if (kind === "changed") setAside(p);
   else remove(p);
   const base = path.basename(p) + ".honey-backup"; // the names sort by age
   const backup = fs.readdirSync(path.dirname(p)).filter((f) => f.startsWith(base)).sort().reverse()
-    .map((f) => path.join(path.dirname(p), f)).find((f) => rulesKind(f, "AGENTS.md") === "own");
+    .map((f) => path.join(path.dirname(p), f)).find((f) => rulesKind(f, srcRel) === "own");
   if (!backup) return;
   if (!DRY) fs.renameSync(backup, p);
   note((DRY ? "  [dry-run] restore " : "  restored ") + p + " from " + backup);
@@ -259,22 +259,19 @@ function removeStatusline() {
 }
 
 // ---- agent matrix ---------------------------------------------------------
-// The portable core ships without Claude's hook commands. A Rovo skill may
-// already be linked to another agent's copy or contain local edits.
+// The portable core ships without Claude's hook commands. A Rovo skill may already be
+// linked to another agent's copy: that one is left alone.
 function rovoSkill(uninstall) {
   const src = path.join(".openclaw", "skills", "honey", "SKILL.md");
   const skills = path.join(ROVO_DIR, "skills");
   const dir = path.join(skills, "honey");
   const file = path.join(dir, "SKILL.md");
-  for (const p of [ROVO_DIR, skills, dir]) {
+  for (const p of [ROVO_DIR, skills, dir, file]) {
     const stat = fs.lstatSync(p, { throwIfNoEntry: false });
-    if (stat && !stat.isDirectory()) return note("  kept " + p + " (expected a directory)");
+    if (stat && !(p === file ? stat.isFile() : stat.isDirectory())) return note("  kept " + p + " (a link, or not Honey's)");
   }
-  const existing = fs.lstatSync(file, { throwIfNoEntry: false });
-  if (!existing) return uninstall ? undefined : copy(src, file);
-  if (!existing.isFile() || !fs.readFileSync(file).equals(fs.readFileSync(path.join(REPO, src))))
-    return note("  kept " + file + " (different contents)");
-  if (uninstall) remove(file);
+  if (uninstall) removeRules(file, src);
+  else copyRules(src, file);
 }
 
 // CLI agents install globally via their plugin/extension manager.
