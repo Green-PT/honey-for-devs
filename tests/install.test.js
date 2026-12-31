@@ -108,7 +108,7 @@ test('opencode: the installed plugin compresses bash output, and only that', asy
   // .mjs copy: plain node only guesses ESM for a bare .js, OpenCode's runtime doesn't care.
   fs.copyFileSync(file, path.join(dir, 'plugins', 'honey.mjs'));
   const { default: plugin } = await import(pathToFileURL(path.join(dir, 'plugins', 'honey.mjs')));
-  const after = (await plugin({ directory: env.HOME }))['tool.execute.after'];
+  const after = (await plugin.server({ directory: env.HOME }))['tool.execute.after'];
   const fire = async (tool, command) => {
     const output = { output: rows };
     await after({ tool, args: { command } }, output);
@@ -123,6 +123,23 @@ test('opencode: the installed plugin compresses bash output, and only that', asy
   const cut = { output: rows, metadata: { truncated: true } };
   await after({ tool: 'bash', args: { command: 'x' } }, cut);
   assert.equal(cut.output, rows, 'output OpenCode already cut is left alone');
+
+  // OpenCode 2: another tool name, one event, and the output in content parts.
+  let hook;
+  await plugin.setup({ location: { directory: env.HOME }, tool: { hook: async (name, fn) => { if (name === 'execute.after') hook = fn; } } });
+  const notice = { type: 'text', text: 'Command exited with code 1.' };
+  const fire2 = async (event, content = [{ type: 'text', text: rows }, notice]) => {
+    const e = { tool: 'shell', status: 'completed', codemode: false, sessionID: 's', input: { command: 'x' }, result: { content, metadata: { truncated: false } }, ...event };
+    await hook(e);
+    return e.result?.content;
+  };
+  const [short, kept] = await fire2();
+  assert.match(short.text, /15 of 60 rows shown/);
+  assert.deepEqual(kept, notice);
+  for (const event of [{ tool: 'read' }, { codemode: true }, { input: { command: 'cat ' + saved } }, { result: { content: [{ type: 'text', text: rows }], metadata: { truncated: true } } }])
+    assert.equal((await fire2(event))[0].text, rows);
+  assert.deepEqual(await fire2({}, []), [], 'nothing to shorten');
+  assert.equal(await fire2({ status: 'error', result: undefined, error: { message: 'no' } }), undefined);
   run('--uninstall', '--only', 'opencode');
   assert.ok(!fs.existsSync(file) && !fs.existsSync(path.join(dir, 'honey')));
 });
