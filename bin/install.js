@@ -201,6 +201,12 @@ function installCodexHook() {
   note("  approve the hook once in Codex (type /hooks) — Codex skips new hooks until you do");
 }
 function installOpencodePlugin() {
+  // Before 1.3 OpenCode calls every plugin as a function, and stops on this one.
+  let version = "";
+  try {
+    version = cp.execSync("opencode --version", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 }).trim();
+  } catch {} // not on PATH: the desktop app
+  if (/^v?(0|1\.[0-2])\./.test(version)) return note("  output compression skipped: OpenCode " + version + " is too old, update it and run this again");
   copyRuntime(OPENCODE_DIR);
   copy("hooks/opencode-plugin.mjs", path.join(OPENCODE_DIR, "plugins", "honey.js"));
 }

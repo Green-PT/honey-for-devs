@@ -206,6 +206,17 @@ test('opencode: the installed plugin compresses bash output, and only that', asy
   assert.ok(!fs.existsSync(file) && !fs.existsSync(path.join(dir, 'honey')));
 });
 
+test('opencode: a version that cannot load the plugin keeps what it has', { skip: process.platform === 'win32' }, () => {
+  for (const [version, installed] of [['1.2.27', false], ['1.18.29', true], ['2.7.0', true]]) {
+    const { home, env, run } = sandbox();
+    fs.mkdirSync(path.join(home, 'bin'));
+    fs.writeFileSync(path.join(home, 'bin', 'opencode'), `#!/bin/sh\necho ${version}\n`, { mode: 0o755 });
+    env.PATH = path.join(home, 'bin');
+    assert.equal(run('--hooks', '--only', 'opencode').status, 0);
+    assert.equal(fs.existsSync(path.join(env.XDG_CONFIG_HOME, 'opencode', 'plugins', 'honey.js')), installed, version);
+  }
+});
+
 // A full claude install with a stand-in `claude` on PATH, so no real agent runs.
 function claudeSandbox(settings) {
   const box = sandbox();
