@@ -1,7 +1,7 @@
 ---
 name: honey-superpowers
 description: "Inject Honey levers into dispatched subagent prompts."
-version: 1.5.1
+version: 1.6.0
 author: GreenPT
 license: MIT
 metadata:

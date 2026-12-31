@@ -3,7 +3,7 @@
 Every manifest carries the same version (`tests/versions.test.js` checks it). Releases are
 tagged on `main`.
 
-## Unreleased
+## 1.6.0 — 2026-12-31
 
 ### Added
 - Atlassian's Rovo CLI: `node bin/install.js --only rovo` installs the core skill in
