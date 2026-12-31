@@ -29,7 +29,10 @@ function proseLines(text) {
 }
 
 const exists = (p) => { try { fs.statSync(p); return true; } catch { return false; } };
-const normalize = (l) => l.replace(/^[\s>*+-]+|^\s*\d+\.\s+/g, "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim().toLowerCase().replace(/[.,;:!]+$/, "");
+// The lookbehinds keep a long run of punctuation in the middle of a line from going quadratic.
+const normalize = (l) => l.replace(/^[\s>*+-]+|^\s*\d+\.\s+/g, "").replace(/\*\*|__|`/g, "").replace(/\s+/g, " ").trim().toLowerCase().replace(/(?<![.,;:!])[.,;:!]+$/, "");
+// A file from a repository can hold terminal escape codes: never print those.
+const print = (s) => console.log(s.replace(/[\x00-\x1f\x7f-\x9f]+/g, " "));
 
 function memoryIssues(files, root) {
   const issues = [];
@@ -65,7 +68,7 @@ function memoryIssues(files, root) {
       const bare = line.replace(/`[^`]*`/g, " ");
       // @imports that resolve to nothing
       for (const [, raw] of bare.matchAll(/(?:^|\s)@([^\s]+)/g)) {
-        const tok = raw.replace(/[.,;:!?)"']+$/, "");
+        const tok = raw.replace(/(?<![.,;:!?)"'])[.,;:!?)"']+$/, "");
         if (tok.includes("@") || tok.includes("://") || tok.startsWith("//")) continue;
         if (!/^(\.\.?\/|~\/|\/)/.test(tok) && !TEXT_EXT.test(tok)) continue;
         const p = tok.startsWith("~/") ? path.join(os.homedir(), tok.slice(2)) : path.resolve(dir, tok);
@@ -140,13 +143,13 @@ function main(argv) {
     const { root, files } = args.length ? { root: process.cwd(), files: args } : defaultMemoryFiles(process.cwd());
     if (!files.length) { console.log("honey-check: no memory files found"); return 0; }
     const issues = memoryIssues(files, root);
-    for (const x of issues) console.log(`${x.file}:${x.line}  ${x.kind}  ${x.msg}`);
+    for (const x of issues) print(`${x.file}:${x.line}  ${x.kind}  ${x.msg}`);
     console.log(issues.length ? `honey-check: ${issues.length} finding(s) in ${files.length} file(s)` : `honey-check: ${files.length} file(s) clean`);
     return issues.length ? 1 : 0;
   }
   if (cmd === "fidelity" && args.length === 2) {
     const { problems, before, after } = fidelity(fs.readFileSync(args[0], "utf8"), fs.readFileSync(args[1], "utf8"));
-    for (const p of problems) console.log(`- ${p}`);
+    for (const p of problems) print(`- ${p}`);
     console.log(problems.length ? `honey-check: FAIL (${problems.length})` : `honey-check: OK, ${before} → ${after} bytes (−${Math.round((1 - after / before) * 100)}%)`);
     return problems.length ? 1 : 0;
   }
