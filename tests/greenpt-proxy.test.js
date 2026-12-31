@@ -275,4 +275,7 @@ test('valid JSON in an unknown shape is a 400, and the proxy keeps running', asy
     assert.equal(r.status, 400, body);
     assert.equal((await r.json()).error.type, 'invalid_request_error');
   }
+  const deep = '['.repeat(20000) + ']'.repeat(20000);
+  const r = await fetch(url + '/v1/messages/count_tokens', { method: 'POST', headers: { 'x-api-key': 't' }, body: deep });
+  assert.ok([200, 400].includes(r.status));
 });

@@ -354,16 +354,18 @@ function createProxy(options) {
     const route = { "/v1/messages": "anthropic", "/v1/messages/count_tokens": "count", "/v1/responses": "responses" }[url];
     if (req.method !== "POST" || !route) return json(404, { error: { message: `not found: ${req.method} ${url}` } });
 
-    let body;
+    let body, size;
     try {
       const raw = [];
       for await (const c of req) raw.push(c); // join bytes first: a character can span chunks
-      body = JSON.parse(Buffer.concat(raw).toString("utf8"));
+      const sent = Buffer.concat(raw).toString("utf8");
+      size = sent.length;
+      body = JSON.parse(sent);
     } catch {
       return json(400, { error: { type: "invalid_request_error", message: "body must be JSON" } });
     }
     // shortcut: ~4 chars/token estimate; GreenPT has no token-count endpoint.
-    if (route === "count") return json(200, { input_tokens: Math.ceil(JSON.stringify(body).length / 4) });
+    if (route === "count") return json(200, { input_tokens: Math.ceil(size / 4) });
 
     let chat, custom;
     try {
