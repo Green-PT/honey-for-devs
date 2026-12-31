@@ -2,24 +2,18 @@
 
 [Lumo Code](https://github.com/ProtonLumo/lumo-code) is Proton's privacy-first
 terminal coding agent. It reads `AGENTS.md`, `SKILL.md` skills, hooks and
-plugins, so Honey runs on it through a small Lumo plugin in this fork.
+plugins, so Honey runs on it through a small Lumo plugin.
 
 ## Install
 
 ```sh
-lumo plugin add github:veroes21/honey
+lumo plugin add github:Green-PT/honey-for-devs
 ```
 
 Then run `/honey` once to turn it on (`/honey lite|full|ultra` sets intensity,
 `/honey off` stops, `/honey default <mode>` sets the default for every repo).
 The state persists in `~/.lumo` (or `$LUMO_HOME`). A `🍯 honey:<mode>` badge
 shows in the status line while it is active.
-
-Or from a clone of this fork:
-
-```sh
-node bin/install-lumo.js [lite|full|ultra]
-```
 
 For always-on Honey in one project without the plugin, copy `AGENTS.md` into
 the project root. Lumo Code reads it as project instructions (up to 32 KB;
@@ -37,8 +31,8 @@ Honey's is about 13 KB).
 
 ## What was adapted for Lumo Code
 
-Honey's canonical files already work with Lumo Code in part. The fork adds the
-missing pieces without changing the canonical skills:
+Honey's canonical files already work with Lumo Code in part. This package adds
+the missing pieces without changing the canonical skills:
 
 - **Skill descriptions.** Lumo Code's frontmatter parser is line-based, so a
   multi-line YAML `description: >-` would be read as the literal string `>-`.

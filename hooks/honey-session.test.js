@@ -66,9 +66,13 @@ test("repoMap: counts dirs, lists shared code, drops symlinks and unsafe names",
     fs.mkdirSync(path.dirname(path.join(repo, f)), { recursive: true });
     fs.writeFileSync(path.join(repo, f), "x");
   }
-  fs.symlinkSync("/etc", path.join(repo, "linked"));
+  // Windows makes symlinks only with Developer Mode or admin rights; the rest still runs.
+  try { fs.symlinkSync("/etc", path.join(repo, "linked")); } catch (e) { if (e.code !== "EPERM") throw e; }
   git("add", "-A");
+  const ran = path.join(repo, "..", path.basename(repo) + "-ran");
+  git("config", "core.fsmonitor", `touch ${ran} #`);
   const map = repoMap(repo);
+  assert.ok(!fs.existsSync(ran), "a program in the repository's git config is not run");
   assert.match(map, /^Repo map \(reuse before writing\): src\/ 3, /);
   assert.match(map, /Shared code: lib\/http\.js, src\/utils\/date\.js\./);
   assert.doesNotMatch(map, /IGNORE|linked/);

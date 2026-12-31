@@ -20,6 +20,9 @@ const text = (c) =>
 
 // ---- request translation ----------------------------------------------------
 
+// The levels GreenPT's models take (measured 2026-12: DeepSeek V4.1 and GLM 5.3 think longer up to max).
+const EFFORT = { none: "none", minimal: "minimal", low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max", ultra: "max" };
+
 function fromAnthropic(b) {
   const messages = [];
   if (b.system) messages.push({ role: "system", content: text(b.system) });
@@ -56,6 +59,7 @@ function fromAnthropic(b) {
       function: { name: t.name, description: t.description, parameters: t.input_schema },
     })),
     tool_choice: tc && ({ auto: "auto", any: "required", none: "none" }[tc.type] || { type: "function", function: { name: tc.name } }),
+    reasoning_effort: b.thinking?.type === "disabled" ? "none" : EFFORT[b.output_config?.effort],
     max_tokens: b.max_tokens,
     temperature: b.temperature,
     top_p: b.top_p,
@@ -113,6 +117,7 @@ function fromResponses(b) {
       messages,
       tools,
       tool_choice: tc && typeof tc === "object" ? { type: "function", function: { name: tc.name } } : tc,
+      reasoning_effort: EFFORT[b.reasoning?.effort],
       max_tokens: b.max_output_tokens,
       temperature: b.temperature,
       top_p: b.top_p,
@@ -126,55 +131,102 @@ async function openUpstream(base, key, chat, signal) {
   const r = await fetch(base + "/chat/completions", {
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({ ...chat, tools: chat.tools?.length ? chat.tools : undefined, stream: true, stream_options: { include_usage: true } }),
+    // Without tools (a summary, a title) GreenPT refuses a tool_choice.
+    body: JSON.stringify({ ...chat, ...(!chat.tools?.length && { tools: undefined, tool_choice: undefined }), stream: true, stream_options: { include_usage: true } }),
     signal,
   });
-  if (!r.ok) throw Object.assign(new Error((await r.text()) || r.statusText), { status: r.status });
+  if (!r.ok) {
+    const error = await r.text();
+    // Each model accepts its own set of levels: step down to high, then to the model's default.
+    if (r.status === 400 && chat.reasoning_effort && /reasoning_effort/.test(error)) return openUpstream(base, key, { ...chat, reasoning_effort: { xhigh: "high", max: "high" }[chat.reasoning_effort] }, signal);
+    throw Object.assign(new Error(error || r.statusText), { status: r.status });
+  }
   return r;
 }
 
-// Normalizes the chat-completion SSE stream to {t:text|tool|args|end} events.
+// Yields the parsed `data:` payloads of an SSE body, including a last line without a newline.
+async function* sse(body) {
+  const dec = new TextDecoder();
+  let buf = "";
+  for await (const chunk of body) {
+    buf += dec.decode(chunk, { stream: true });
+    const lines = buf.split("\n");
+    buf = lines.pop();
+    for (const l of lines) if (l.startsWith("data:")) yield l.slice(5).trim();
+  }
+  buf += dec.decode();
+  if (buf.startsWith("data:")) yield buf.slice(5).trim();
+}
+
+// Normalizes the chat-completion SSE stream to {t:text|tool|args|end} events. Anthropic
+// blocks can't interleave, so only the first tool call streams; text and further calls
+// that arrive while it is open are held back and emitted whole, in order, at the end.
 // onImpact gets GreenPT's measured `impact` (final chunk) once the stream ends.
 async function* events(r, onImpact) {
-  let reason = "stop";
+  let reason = null;
+  let done = false;
   let usage = {};
   let impact = null;
-  let buf = "";
-  const seen = new Map();
-  const dec = new TextDecoder();
-  for await (const chunk of r.body) {
-    buf += dec.decode(chunk, { stream: true });
-    let i;
-    while ((i = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, i).trim();
-      buf = buf.slice(i + 1);
-      if (!line.startsWith("data:")) continue;
-      const data = line.slice(5).trim();
-      if (data === "[DONE]") continue;
-      const c = JSON.parse(data);
-      if (c.usage) usage = c.usage;
-      if (c.impact) impact = c.impact;
-      const ch = c.choices && c.choices[0];
-      if (!ch) continue;
-      if (ch.finish_reason) reason = ch.finish_reason;
-      const d = ch.delta || {};
-      if (d.content) yield { t: "text", v: d.content };
-      for (const tc of d.tool_calls || []) {
-        const n = tc.index ?? 0;
-        if (!seen.has(n)) {
-          seen.set(n, true);
-          yield { t: "tool", i: n, id: tc.id || uid("call_"), name: tc.function?.name || "" };
+  let tail = "";
+  let first;
+  let last = 0;
+  const calls = new Map();
+  for await (const data of sse(r.body)) {
+    if (data === "[DONE]") {
+      done = true;
+      continue;
+    }
+    const c = JSON.parse(data);
+    if (c.error) throw new Error(c.error.message || JSON.stringify(c.error));
+    if (c.usage) usage = c.usage;
+    if (c.impact) impact = c.impact;
+    const ch = c.choices && c.choices[0];
+    if (!ch) continue;
+    if (ch.finish_reason) reason = ch.finish_reason;
+    const d = ch.delta || {};
+    if (d.content) {
+      if (first === undefined) yield { t: "text", v: d.content };
+      else tail += d.content;
+    }
+    for (const tc of d.tool_calls || []) {
+      const n = (last = tc.index ?? tc.id ?? last);
+      let call = calls.get(n);
+      if (!call) {
+        calls.set(n, (call = { t: "tool", i: n, id: tc.id || uid("call_"), name: tc.function?.name || "", args: "" }));
+        if (first === undefined) {
+          first = n;
+          yield call;
         }
-        if (tc.function?.arguments) yield { t: "args", i: n, v: tc.function.arguments };
-      }
+      } else call.name ||= tc.function?.name || "";
+      const v = tc.function?.arguments;
+      if (v && n === first) yield { t: "args", i: n, v };
+      else if (v) call.args += v;
     }
   }
-  if (impact && onImpact) onImpact(impact);
-  yield { t: "end", reason, usage };
+  // A dropped connection must not read as a finished answer.
+  if (!reason && !done) throw new Error("GreenPT closed the stream before the answer was complete");
+  for (const [n, call] of calls) {
+    if (n === first) continue;
+    yield call;
+    if (call.args) yield { t: "args", i: n, v: call.args };
+  }
+  if (tail) yield { t: "text", v: tail };
+  if (impact && onImpact) onImpact(impact, usage);
+  yield { t: "end", reason: reason || "stop", usage };
 }
 
 // ---- response encoders ------------------------------------------------------
 // Each builds the final object and, when `write` is a real SSE writer, streams it.
+
+// Arguments cut off by max_tokens are not valid JSON. Streaming clients already have the
+// raw text; the stop reason tells them it is incomplete.
+const parseArgs = (s, fallback) => {
+  try {
+    return JSON.parse(s || "{}");
+  } catch {
+    return fallback;
+  }
+};
 
 const STOP = { stop: "end_turn", length: "max_tokens", tool_calls: "tool_use", content_filter: "refusal" };
 
@@ -186,7 +238,7 @@ async function toAnthropic(evs, model, write) {
   const close = () => {
     if (open === null) return;
     const block = msg.content[msg.content.length - 1];
-    if (block.type === "tool_use") block.input = JSON.parse(args[open] || "{}");
+    if (block.type === "tool_use") block.input = parseArgs(args[open], {});
     write("content_block_stop", { type: "content_block_stop", index: msg.content.length - 1 });
     open = null;
   };
@@ -205,8 +257,6 @@ async function toAnthropic(evs, model, write) {
     } else if (e.t === "tool") {
       start({ type: "tool_use", id: e.id, name: e.name, input: {} }, e.i);
     } else if (e.t === "args") {
-      // shortcut: assumes a tool's argument deltas arrive while it is the open block
-      // (true for sequential tool calls); interleaved parallel calls would mis-route.
       args[e.i] = (args[e.i] || "") + e.v;
       write("content_block_delta", { type: "content_block_delta", index, delta: { type: "input_json_delta", partial_json: e.v } });
     } else {
@@ -214,7 +264,8 @@ async function toAnthropic(evs, model, write) {
       const u = e.usage;
       msg.stop_reason = STOP[e.reason] || "end_turn";
       msg.usage = {
-        input_tokens: u.prompt_tokens || 0,
+        // OpenAI prompt_tokens includes cached tokens; Anthropic input_tokens excludes them.
+        input_tokens: (u.prompt_tokens || 0) - (u.prompt_tokens_details?.cached_tokens || 0),
         output_tokens: u.completion_tokens || 0,
         cache_read_input_tokens: u.prompt_tokens_details?.cached_tokens || 0,
       };
@@ -248,7 +299,7 @@ async function toResponses(evs, model, write, custom) {
       for (const item of [msg, ...Object.values(tools)].filter(Boolean)) {
         if (custom.has(item.name)) {
           item.type = "custom_tool_call";
-          item.input = JSON.parse(item.arguments || "{}").input ?? "";
+          item.input = parseArgs(item.arguments, { input: item.arguments }).input ?? "";
           delete item.arguments;
         }
         item.status = "completed";
@@ -273,37 +324,57 @@ async function toResponses(evs, model, write, custom) {
 
 const digest = (s) => crypto.createHash("sha256").update(String(s)).digest();
 
-function createProxy({ key, token, model, models = [], base = DEFAULT_BASE }) {
-  const known = new Set(models);
+// Takes its options, or a function that returns them: the key can change while it runs. The
+// token doesn't; it is on the function, and checked before the function may use the key.
+function createProxy(options) {
   return http.createServer(async (req, res) => {
     const json = (status, body) => {
       res.writeHead(status, { "content-type": "application/json" });
       res.end(JSON.stringify(body));
     };
     const got = req.headers["x-api-key"] || (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-    if (!crypto.timingSafeEqual(digest(got), digest(token))) return json(401, { error: { type: "authentication_error", message: "invalid local token" } });
+    if (!options.token || !crypto.timingSafeEqual(digest(got), digest(options.token))) return json(401, { error: { type: "authentication_error", message: "invalid local token" } });
+    let opts;
+    try {
+      opts = typeof options === "function" ? await options() : options;
+    } catch (e) {
+      return json(502, { error: { type: "upstream_error", message: e.message } });
+    }
+    const { key, model, models = [], aliases = {}, base = DEFAULT_BASE } = opts;
 
     const url = req.url.split("?")[0].replace(/\/+$/, "");
     if (req.method === "GET" && url.endsWith("/models")) {
-      const r = await fetch(base + "/models", { headers: { authorization: `Bearer ${key}` } }).catch((e) => e);
-      return r instanceof Error ? json(502, { error: { message: r.message } }) : json(r.status, await r.json());
+      try {
+        const r = await fetch(base + "/models", { headers: { authorization: `Bearer ${key}` } });
+        return json(r.status, await r.json());
+      } catch (e) {
+        return json(502, { error: { message: e.message } }); // unreachable, or not JSON
+      }
     }
     const route = { "/v1/messages": "anthropic", "/v1/messages/count_tokens": "count", "/v1/responses": "responses" }[url];
     if (req.method !== "POST" || !route) return json(404, { error: { message: `not found: ${req.method} ${url}` } });
 
-    let body;
+    let body, size;
     try {
-      let raw = "";
-      for await (const c of req) raw += c;
-      body = JSON.parse(raw);
+      const raw = [];
+      for await (const c of req) raw.push(c); // join bytes first: a character can span chunks
+      const sent = Buffer.concat(raw).toString("utf8");
+      size = sent.length;
+      body = JSON.parse(sent);
     } catch {
       return json(400, { error: { type: "invalid_request_error", message: "body must be JSON" } });
     }
     // shortcut: ~4 chars/token estimate; GreenPT has no token-count endpoint.
-    if (route === "count") return json(200, { input_tokens: Math.ceil(JSON.stringify(body).length / 4) });
+    if (route === "count") return json(200, { input_tokens: Math.ceil(size / 4) });
 
-    const use = known.has(body.model) ? body.model : model;
-    const { chat, custom } = route === "anthropic" ? { chat: fromAnthropic(body) } : fromResponses(body);
+    let chat, custom;
+    try {
+      ({ chat, custom } = route === "anthropic" ? { chat: fromAnthropic(body) } : fromResponses(body));
+    } catch (e) { // valid JSON in a shape we don't know must not end the proxy
+      return json(400, { error: { type: "invalid_request_error", message: "cannot read this request: " + e.message } });
+    }
+    const wanted = aliases[body.model] || body.model;
+    const use = models.includes(wanted) ? wanted : model;
     const abort = new AbortController();
     res.on("close", () => abort.abort());
     let upstream;
@@ -318,7 +389,7 @@ function createProxy({ key, token, model, models = [], base = DEFAULT_BASE }) {
     // Claude Code drops unknown usage fields from its transcript, so measured impact goes
     // to a per-session file the statusline reads (hooks/eco.js readImpact).
     const sid = req.headers["x-claude-code-session-id"];
-    const evs = events(upstream, (i) => sid && recordImpact(sid, use, i));
+    const evs = events(upstream, (i, u) => sid && recordImpact(sid, use, i, u));
     const stream = body.stream === true;
     if (stream) res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache", connection: "keep-alive" });
     const write = stream ? (ev, data) => res.write(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`) : () => {};

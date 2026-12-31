@@ -1,0 +1,247 @@
+use "fonts/InterTight.ttf"
+use "fonts/GeistMono-Variable.ttf"
+
+import "tokens.elyx" as T
+import "parts.elyx" as P
+
+// What the output compressor does to a command's output. Excerpts of the benchmark's own
+// outputs (bench/hook/fixtures.mjs); the percentages are for the whole output.
+export compress = frame {
+  title: "Before and after",
+  caption: "The three changes hooks/shrink.js makes. Token figures from bench/hook/RESULTS.md.",
+  left: 0px,
+  top: 0px,
+  width: 880px,
+  layout: {stack: {direction: .column, item-gap: 36px}},
+  fill: T.colors.panel,
+  corner-radius: T.radius.panel,
+  overflow: .clip,
+  padding: [32px, 32px, 34px],
+  children: [files, repeats, sample],
+
+  files = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    children: [head, panes],
+
+    head = frame {
+      width: 100%,
+      layout: {stack: {justify-content: .space-between, align-items: .start}},
+      children: [titles, chips],
+
+      titles = frame {
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [title, sub],
+
+        title = text {
+          fill: T.colors.ink,
+          contents: "Names each file once",
+          font-size: T.size.h2,
+          font-family: T.fonts.display,
+          font-style: T.weights.strong,
+          letter-spacing: T.tracking.h2
+        }
+
+        sub = text {
+          fill: T.colors.muted,
+          contents: "grep and compiler output. 98% of what Honey saves on real work.",
+          font-size: T.size.small,
+          font-family: T.fonts.ui
+        }
+      }
+
+      chips = frame {
+        layout: {stack: {item-gap: 8px}},
+        children: [safe, cut],
+
+        safe = frame : P.chip {
+          t {
+            contents: "loses nothing"
+          }
+        }
+
+        cut = frame : P.chipQuiet {
+          t {
+            contents: "−13% tokens"
+          }
+        }
+      }
+    }
+
+    panes = frame {
+      width: 100%,
+      layout: {stack: {align-items: .stretch, item-gap: 12px}},
+      children: [before, after],
+
+      before = frame : P.pane {
+        body {
+          code {
+            contents: "src/billing/invoice.ts:14:  // TODO paginate\nsrc/billing/invoice.ts:88:  // TODO rate limit\nsrc/billing/invoice.ts:132: // TODO cache\nsrc/billing/invoice.ts:207: // TODO retry\nsrc/billing/invoice.ts:311: // TODO metrics\nsrc/billing/refund.ts:9:   // TODO audit log\nsrc/billing/refund.ts:52:  // TODO idempotency\nsrc/billing/refund.ts:71:  // TODO webhooks"
+          }
+        }
+      }
+
+      after = frame : P.paneAfter {
+        body {
+          overrides: [remove(P.paneAfter.body.note)],
+
+          code {
+            contents: "src/billing/invoice.ts:\n 14:  // TODO paginate\n 88:  // TODO rate limit\n 132: // TODO cache\n 207: // TODO retry\n 311: // TODO metrics\nsrc/billing/refund.ts:\n 9:   // TODO audit log\n 52:  // TODO idempotency\n 71:  // TODO webhooks"
+          }
+        }
+      }
+    }
+  }
+
+  repeats = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    children: [head, panes],
+
+    head = frame {
+      width: 100%,
+      layout: {stack: {justify-content: .space-between, align-items: .start}},
+      children: [titles, chips],
+
+      titles = frame {
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [title, sub],
+
+        title = text {
+          fill: T.colors.ink,
+          contents: "Folds repeated lines",
+          font-size: T.size.h2,
+          font-family: T.fonts.display,
+          font-style: T.weights.strong,
+          letter-spacing: T.tracking.h2
+        }
+
+        sub = text {
+          fill: T.colors.muted,
+          contents: "Logs and progress output, where only a timestamp or an id changes.",
+          font-size: T.size.small,
+          font-family: T.fonts.ui
+        }
+      }
+
+      chips = frame {
+        layout: {stack: {item-gap: 8px}},
+        children: [safe, cut],
+
+        safe = frame : P.chip {
+          t {
+            contents: "original saved"
+          }
+        }
+
+        cut = frame : P.chipQuiet {
+          t {
+            contents: "−87% tokens"
+          }
+        }
+      }
+    }
+
+    panes = frame {
+      width: 100%,
+      layout: {stack: {align-items: .stretch, item-gap: 12px}},
+      children: [before, after],
+
+      before = frame : P.pane {
+        body {
+          code {
+            contents: "$ deploy --wait\nUploading build 8812\n09:01:00Z waiting for health check on web-3\n09:01:05Z waiting for health check on web-3\n09:01:10Z waiting for health check on web-3\n  … 43 more, five seconds apart\n09:05:00Z health check failed: 502 from web-3\nrolling back to build 8809"
+          }
+        }
+      }
+
+      after = frame : P.paneAfter {
+        body {
+          code {
+            contents: "$ deploy --wait\nUploading build 8812\n09:01:00Z waiting for health check on web-3 ‹×46›\n09:05:00Z health check failed: 502 from web-3\nrolling back to build 8809"
+          }
+
+          note {
+            contents: "[honey: 45 repeated lines folded into ‹×N› marks;\nonly their timestamps and ids differed. Full output:\n/tmp/honey-ccr/c4c6b9ec.json — grep it, don't read\nit whole]"
+          }
+        }
+      }
+    }
+  }
+
+  sample = frame {
+    width: 100%,
+    layout: {stack: {direction: .column, item-gap: 12px}},
+    children: [head, panes],
+
+    head = frame {
+      width: 100%,
+      layout: {stack: {justify-content: .space-between, align-items: .start}},
+      children: [titles, chips],
+
+      titles = frame {
+        layout: {stack: {direction: .column, item-gap: 4px}},
+        children: [title, sub],
+
+        title = text {
+          fill: T.colors.ink,
+          contents: "Samples a long JSON array",
+          font-size: T.size.h2,
+          font-family: T.fonts.display,
+          font-style: T.weights.strong,
+          letter-spacing: T.tracking.h2
+        }
+
+        sub = text {
+          fill: T.colors.muted,
+          contents: "From 5,000 characters. The counts are done for the model.",
+          font-size: T.size.small,
+          font-family: T.fonts.ui
+        }
+      }
+
+      chips = frame {
+        layout: {stack: {item-gap: 8px}},
+        children: [safe, cut],
+
+        safe = frame : P.chip {
+          t {
+            contents: "original saved"
+          }
+        }
+
+        cut = frame : P.chipQuiet {
+          t {
+            contents: "−74% tokens"
+          }
+        }
+      }
+    }
+
+    panes = frame {
+      width: 100%,
+      layout: {stack: {align-items: .stretch, item-gap: 12px}},
+      children: [before, after],
+
+      before = frame : P.pane {
+        body {
+          code {
+            contents: "[\n{\"name\":\"api-000\",\"status\":\"Running\",\"restarts\":0},\n{\"name\":\"api-eef\",\"status\":\"Running\",\"restarts\":1},\n{\"name\":\"api-dde\",\"status\":\"Running\",\"restarts\":2},\n  … 77 more rows\n]"
+          }
+        }
+      }
+
+      after = frame : P.paneAfter {
+        body {
+          code {
+            contents: "[{\"name\":\"api-000\",\"status\":\"Running\",\"restarts\":0},\n  … 13 more rows,\n {\"name\":\"api-4f1\",\"status\":\"Pending\",\"restarts\":0}]"
+          }
+
+          note {
+            contents: "[honey: 15 of 80 rows shown (first, last, a sample,\neach number column's lowest and highest). By status:\nRunning 78, CrashLoopBackOff 1, Pending 1. Rows not\nshown may differ. All rows, one per line:\n/tmp/honey-ccr/7cdcac47.json — grep it, don't read\nit whole]"
+          }
+        }
+      }
+    }
+  }
+}

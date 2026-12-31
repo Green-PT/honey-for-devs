@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="574" viewBox="0 0 960 574" role="img" aria-labelledby="t d">
+<title id="t">What the model reads in a coding session</title>
+<desc id="d">Tool calls the model wrote (commands, file edits) 19.6%, Command output 18.7%, System prompt and tool definitions 14.5%, Tool lists, skills and instructions the app adds 10.6%, Model's earlier thinking 9.4%, MCP and app tool results 7.4%, File reads 6.1%, Images and tokenizer spread, not in the transcript 5.1%, Reminders and notices from the app 2.8%, Everything else 5.3%, What you typed 0.3%.</desc>
+<style>
+text{font-family:Inter,-apple-system,'Segoe UI',Helvetica,Arial,sans-serif;fill:#f0f3ee;font-size:14px}
+.h{font-size:22px;font-weight:650;letter-spacing:-.01em}
+.s,.s text{fill:#aab0a6}
+.n{font-variant-numeric:tabular-nums}
+.g{font-size:12px;font-weight:600;letter-spacing:.06em;fill:#aab0a6}
+</style>
+<rect width="960" height="574" rx="16" fill="#16241c"/>
+<text class="h" x="40" y="54">What the model reads in a coding session</text>
+<text class="s" x="40" y="80">Share of the cost of everything read · 1,754 Claude Code sessions, 209,238 requests, 74.6 billion prompt tokens</text>
+<rect x="40" y="101" width="12" height="12" rx="2" fill="#2eb463"/><text class="s" x="60" y="112">What a hook on command output can shrink</text>
+<rect x="372" y="101" width="12" height="12" rx="2" fill="#5b7565"/><text class="s" x="392" y="112">Everything else the model reads</text>
+<line x1="400" y1="138" x2="400" y2="514" stroke="#2c3a30"/>
+<text x="386" y="164" text-anchor="end">Tool calls the model wrote (commands, file edits)</text><path d="M400 150h427.20000000000005a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-427.20000000000005z" fill="#5b7565"/><text class="n" x="841.2" y="164">19.6%</text>
+<text x="386" y="198" text-anchor="end">Command output</text><path d="M400 184h407.4a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-407.4z" fill="#2eb463"/><text class="n" x="821.4" y="198">18.7%</text>
+<text x="386" y="232" text-anchor="end">System prompt and tool definitions</text><path d="M400 218h315a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-315z" fill="#5b7565"/><text class="n" x="729" y="232">14.5%</text>
+<text x="386" y="266" text-anchor="end">Tool lists, skills and instructions the app adds</text><path d="M400 252h229.2a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-229.2z" fill="#5b7565"/><text class="n" x="643.2" y="266">10.6%</text>
+<text x="386" y="300" text-anchor="end">Model's earlier thinking</text><path d="M400 286h202.8a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-202.8z" fill="#5b7565"/><text class="n" x="616.8" y="300">9.4%</text>
+<text x="386" y="334" text-anchor="end">MCP and app tool results</text><path d="M400 320h158.8a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-158.8z" fill="#5b7565"/><text class="n" x="572.8" y="334">7.4%</text>
+<text x="386" y="368" text-anchor="end">File reads</text><path d="M400 354h130.2a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-130.2z" fill="#5b7565"/><text class="n" x="544.2" y="368">6.1%</text>
+<text x="386" y="402" text-anchor="end">Images and tokenizer spread, not in the transcript</text><path d="M400 388h108.19999999999999a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-108.19999999999999z" fill="#5b7565"/><text class="n" x="522.2" y="402">5.1%</text>
+<text x="386" y="436" text-anchor="end">Reminders and notices from the app</text><path d="M400 422h57.599999999999994a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-57.599999999999994z" fill="#5b7565"/><text class="n" x="471.6" y="436">2.8%</text>
+<text x="386" y="470" text-anchor="end">Everything else</text><path d="M400 456h112.6a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-112.6z" fill="#5b7565"/><text class="n" x="526.6" y="470">5.3%</text>
+<text x="386" y="504" text-anchor="end">What you typed</text><path d="M400 490h2.5999999999999996a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4h-2.5999999999999996z" fill="#5b7565"/><text class="n" x="416.6" y="504">0.3%</text>
+<text class="s" x="40" y="546">Honey removes 1.3% of the green bar, nearly all of it without dropping a line. List prices, one developer's machine.</text>
+</svg>

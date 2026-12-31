@@ -3,7 +3,49 @@
 Every manifest carries the same version (`tests/versions.test.js` checks it). Releases are
 tagged on `main`.
 
-## Unreleased
+## 1.6.0 — 2026-12-31
+
+### Added
+- Atlassian's Rovo CLI: `node bin/install.js --only rovo` installs the core skill in
+  `~/.rovo/skills/honey/`. Thanks to Shubham Raizada.
+
+### Fixed
+- The output compressor works in OpenCode 2, which doesn't run plugins written for
+  version 1. Run `node bin/install.js --hooks --only opencode` to update it.
+- The local GreenPT proxy answers a request it can't read with an error, instead of
+  stopping for every agent that uses it.
+- `honey-check` stays fast on lines with long runs of punctuation, and prints no terminal
+  control codes from the files it reads.
+- `honey-usage` bills GPT-5.5 and GPT-5.4 requests over 272K tokens at OpenAI's
+  long-context rate.
+
+## 1.5.1 — 2026-12-29
+
+### Changed
+- Energy, CO₂e and water estimates weigh cached input at 0.10 instead of 0.05, the upper
+  bound SAEF v3.2.0 gives, because cached tokens are still read at every decode step.
+  Cache-heavy sessions show higher figures, at most double. Past sessions are
+  recalculated too; replies measured by GreenPT do not change.
+- Prices for Opus 5.6, Sonnet 5.6, GLM-5.4 and MiniMax M3, and GreenPT's current prices.
+
+### Fixed
+- The installer no longer loses your own files. An `AGENTS.md` or other rules file of your
+  own, or a Honey file you edited, is moved to `<file>.honey-backup`; your own comes
+  back on uninstall. A `settings.json` it can't parse is left alone.
+- The npm package holds the Hermes skills and the editor rule files the installer copies.
+- `honey restore` also works after a crash when another program has taken the session's
+  port, the local proxy checks its token before anything else, and Codex's `config.toml` is
+  private while it holds that token.
+- Model names from the server are checked before they go into config files, and the session
+  hook no longer runs a program that a repository's own git config names.
+- One very long line of output no longer slows the compressor down.
+- Originals of shortened output can only be read by you, and are never saved in a folder
+  that belongs to another user.
+- Bash output that Claude Code or OpenCode already shortened itself is left alone; the hook
+  only got part of it, so its counts and saved original were incomplete.
+- `honey-usage` reads OpenCode v2 sessions and counts a repeated Codex event once.
+
+## 1.5.0 — 2026-12-19
 
 ### Added
 - `honey` CLI: `honey login`, `honey models`, `honey launch claude|codex` and `honey serve`
@@ -20,8 +62,37 @@ tagged on `main`.
   reply) instead of the SAEF estimate; water is that energy x GreenPT's on-site WUE
   (0.25 L/kWh, PUE 1.25). `honey launch claude` sums it per session for the badge and
   `honey-eco`; other models keep SAEF.
+- Automatic Bash output compression now also runs in OpenCode (plugin) and Codex (hook,
+  approve once with `/hooks`; no effect on models Codex runs in code mode).
+  `install.js --hooks` (re)wires just that.
+- `grep`/compiler output names each file once instead of on every line: 1.3% of all Bash
+  tokens on 142k real outputs, where the older transforms saved 0.03% (`bench/hook`).
+- A sampled output always shows each number column's lowest and highest row (models
+  otherwise answered "which was slowest?" from the sample), and its note gives counts per
+  category and says to `grep` the saved file, which is written one row per line. Tested
+  on 26 Claude, OpenAI and GreenPT models (`bench/hook/api.mjs`).
+- `honey-usage --savings` adds what output compression measurably kept out of context,
+  net of read-backs, from a ledger the hook writes.
+- `bench/session/replay.mjs`: where a whole session's tokens, cost and energy go, per
+  kind of content, replayed from the sessions recorded on your machine. It reads the
+  recorded system prompt, tool definitions and thinking, and measures characters per
+  token per agent.
+- `honey doctor [--days 30] [--json]`: what every Claude Code request of yours carries
+  (system prompt, tool definitions, skills list, instruction files, each MCP server and
+  how often it was called), what that cost, how often context was billed again after the
+  cache expired, and which servers were never called.
+- [docs/compression-benchmark.md](docs/compression-benchmark.md): the compression
+  results on real sessions and 26 models in one page, with figures drawn from the result
+  tables by `bench/charts.mjs`.
+- [docs/cli.md](docs/cli.md): every command, flag and file of the CLI in one page.
+- A redesigned README: what Honey is in three parts, a before-and-after figure of the
+  output compressor, and both benchmarks. Its figures are Elyx designs in `design/`,
+  rendered with `npm run figures`.
 
 ### Changed
+- Output compression samples a JSON array from 5,000 characters, not 2,000: on 26 models
+  a 3,800-character array cost 20% more sampled than raw, because models went back to the
+  saved file anyway.
 - CO₂ now uses the token-based method of Llopis-Garcia (2026, *Sustainable Production
   and Consumption* 70, doi:10.1016/j.spc.2026.11.003) with SAEF v3.2.0 factors (CC BY
   4.0), replacing the EcoLogits port. Input and cache tokens count, size classes replace
@@ -32,11 +103,28 @@ tagged on `main`.
   is input and cache. `honey-usage --savings` prices saved output tokens.
 - Pricing for Claude Fable 5.2 / Mythos 5.2, the Sonnet 5.5 cache rate, and GPT-6.x
   (Astra, Sol, Terra, Luna); OpenAI cache writes no longer billed at 1.25x.
+- Pricing re-verified 2026-12-19: GPT-5.5 was listed at half its price; GPT-6.3 Astra,
+  GPT-5.6, Opus 4.5 and the Fable 5.1 cache rate added; GreenPT's GLM, Kimi and DeepSeek
+  models added in euros (they were billed at the $3/$15 fallback); Haiku 5.5 requests
+  over 100K tokens and GPT-6 requests over 272K are priced at their higher rate.
 - Bench client: adaptive thinking on current Claude models (`budget_tokens` 400s there).
 - CI on Node 22; `@toon-format/toon` 2.3.1 (GHSA-p95v-992w-h6c3).
 
 ### Fixed
+- Claude Code spend was understated by about a fifth: it keeps its prompt cache for an
+  hour, billed at 2x input, and those writes were priced at 1.25x.
+- Compressed output names the saved file instead of an `eson` command plugin and app
+  installs don't have, and reading that file back is no longer compressed again.
 - The CO₂ badge never rendered since 1.4.0: the statusline referenced a removed `DIR`.
+- GreenPT proxy: non-ASCII text split across network chunks no longer arrives corrupted; a
+  tool call cut off by `max_tokens` ends as such instead of as an error; upstream errors and
+  dropped streams are reported; parallel tool calls keep their own arguments.
+- `honey login` gives set-up apps the new key's models; `honey logout` undoes their setup
+  first. `--remove` keeps a default model picked since, and commented configs are backed up
+  on every rewrite.
+- Compression benchmark: OpenAI models get the rules as the first message instead of in
+  `instructions`. GPT-6.2 Sol and GPT-6.3 Astra never cache that field, so they paid the
+  rules in full on every request and looked 25% dearer with compression than they are.
 
 ### Removed
 - `hooks/eco-models.json`, `scripts/eco_report.py`, `scripts/build-eco-models.py`.

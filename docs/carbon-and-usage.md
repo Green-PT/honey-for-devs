@@ -6,10 +6,10 @@ When Honey is active, the statusline also shows a live **CO₂e and water estima
 for the session and the **CO₂ saved** vs a no-Honey baseline:
 
 ```
-🍯 honey:full · 🌿 17.6g CO₂ · 💧 78mL (est. saved ~0.46g)
+🍯 honey:full · 🌿 26g CO₂ · 💧 137mL (est. saved ~0.46g)
 ```
 
-(Illustrative — an Opus session with 2k output tokens and 500k cache-read tokens.)
+(Illustrative — an Opus session with 2k output, 20k cache-write and 500k cache-read tokens.)
 
 **Method.** The token-based method of Llopis-Garcia (2026), *Accounting for purchased
 artificial intelligence inference in corporate greenhouse gas inventories: A token-based
@@ -19,14 +19,18 @@ method*, Sustainable Production and Consumption 70, 320–347,
 [SAEF dataset v3.2.0](https://doi.org/10.5281/zenodo.24460344) (CC BY 4.0):
 
 ```
-effective tokens = (output + 0.30 × (uncached input + cache writes) + 0.05 × cache reads) / 1.339
+effective tokens = (output + 0.30 × (uncached input + cache writes) + 0.10 × cache reads) / 1.339
 kg CO₂e          = effective/1e6 × inference footprint + billed/1e6 × training term
 water (mL)       = effective/1e3 × (on-site WUE + off-site EWIF) per 1k effective tokens
 ```
 
 - **Every token counts**, weighted by the compute it costs: output in full, fresh input
-  at 0.30, cached input at 0.05. In a cache-heavy agentic session, cache reads are most
+  at 0.30, cached input at 0.10. In a cache-heavy agentic session, cache reads are most
   of the footprint and output is a few percent.
+- **The cached-input weight is the top of its range.** SAEF v3.2.0 gives 0.02–0.10 with
+  0.05 as the central value, and no published measurement. We use 0.10, because a cached
+  token skips prefill but is still read at every decode step. Up to 1.5.0 Honey used 0.05,
+  so figures for cache-heavy sessions are up to twice as high now.
 - **Cradle-to-gate scope:** serving electricity (measured accelerator energy from the
   ML.ENERGY Leaderboard, plus host, idle and PUE uplifts), embodied hardware,
   data-centre construction, and the amortised final training run.
@@ -60,7 +64,9 @@ node scripts/eco-session.js        # newest session, or --transcript PATH
 [tokscale](https://github.com/junhoyeo/tokscale)) reads the session data your
 coding agents already write to disk and reports **actual token usage** —
 tokens, approximate USD, CO₂e and water — per app and model. Zero dependencies,
-no network, nothing leaves your machine.
+no network, nothing leaves your machine. For what each request carries before you type
+(system prompt, tool definitions, MCP servers) and what that costs, run `honey doctor`;
+every command is in [cli.md](cli.md).
 
 | App | Source |
 |---|---|
@@ -80,7 +86,7 @@ honey-usage --client codex,opencode --today  # scope by app and local day
 
 ```
 APP     MODEL          INPUT     OUTPUT        CACHE-R     CACHE-W       USD      CO2   WATER
-claude  claude-opus-5  85,540  4,296,591  1,814,741,458  44,864,917  $1295.62  59.80kg  256.1L
+claude  claude-opus-5  85,540  4,296,591  1,814,741,458  44,864,917  $1295.62  89.79kg  470.2L
 ...
 ```
 
@@ -106,3 +112,15 @@ Details that keep the numbers honest:
   Everything else is footnoted, not estimated. The figures stay modeled
   counterfactuals (`est. modeled from bench/results/… — not measured`), same
   basis as the badge.
+- **Output compression is measured** — the hook that shortens Bash output writes what it
+  removed, and every time the agent reads a saved original back, to
+  `.honey-compress-ledger.jsonl`. `--savings` reports the net as its own line
+  (`measured: output compression kept … input tokens out of context`): characters ÷ 3.7
+  (the ratio over 142k real outputs), priced once at the session model's input rate. The
+  cache re-reads it avoids on later turns are left out, and so is the cost of the extra
+  request a read-back takes, so treat it as an estimate of tokens, not a bill.
+- **Long prompts, one-hour cache, euros** — a Haiku 5.5 request over 100K tokens and a
+  GPT-5.4 to GPT-6 request over 272K are billed at their higher rate, per request. Claude Code's
+  cache writes are kept for an hour and priced at 2x input, not 1.25x. GreenPT models are listed in euros
+  and converted at the rate in `bench/pricing.json`; a coding plan pays a flat fee, so
+  their $ is the pay-as-you-go equivalent.

@@ -14,6 +14,7 @@
 //   --only <id>    restrict to one agent id (repeatable)
 //   --with-init    also drop per-repo rule files into the current directory
 //   --yes, -y      skip the wizard; run the non-interactive auto-detect install
+//   --hooks        only (re)wire the output compressor of Codex / OpenCode
 //   --dry-run      print every action without executing it
 //   --list         show the agent matrix and detection status, then exit
 //   --uninstall    remove Honey from detected agents
@@ -32,9 +33,13 @@ const SLUG = "Green-PT/honey-for-devs";
 const URL = "https://github.com/" + SLUG;
 const HOME = os.homedir();
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(HOME, ".claude");
+const CODEX_DIR = process.env.CODEX_HOME || path.join(HOME, ".codex");
+const ROVO_DIR = path.join(HOME, ".rovo");
 const OPENCODE_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, ".config"), "opencode");
-// Heading of the generated AGENTS.md — proves a copied file is ours before we delete it.
-const MARKER = "Honey (I Shrunk the AI)";
+// How every rules file Honey ever generated starts: frontmatter and comments, then the heading.
+const HONEY_START = /^\uFEFF?\s*(?:---\n(?:(?!---).*\n)*---\s*)?(?:<!--(?:(?!-->)[\s\S])*-->\s*)*(?:# )?Honey \(I Shrunk the AI\)/;
+// What the Mac app puts there while Honey is off.
+const HONEY_OFF = /^<!-- honey:mode=off -->\s*Honey \(I Shrunk the AI\) is off\.\s*$/;
 
 // ---- argv -----------------------------------------------------------------
 const argv = process.argv.slice(2);
@@ -45,6 +50,7 @@ let onlyIds = argv.reduce((acc, a, i) => {
   return acc;
 }, []);
 const DRY = has("--dry-run");
+const HOOKS_ONLY = has("--hooks");
 let MINIMAL = has("--minimal");
 let WITH_INIT = has("--with-init");
 const YES = has("--yes") || has("-y");
@@ -84,19 +90,10 @@ function run(cmd) {
     note("  ! command failed (continuing): " + cmd);
   }
 }
-// Delete something we installed. `marker` guards files the user may have authored
-// themselves: only remove when the content is Honey's generated copy.
-function remove(p, marker) {
+// Delete something we installed.
+function remove(p) {
   if (DRY) return note("  [dry-run] remove " + p);
-  if (marker !== undefined) {
-    let body;
-    try {
-      body = fs.readFileSync(p, "utf8");
-    } catch {
-      return;
-    }
-    if (!body.includes(marker)) return note("  kept " + p + " (not Honey's copy)");
-  } else if (!fs.existsSync(p)) return;
+  if (!fs.existsSync(p)) return;
   fs.rmSync(p, { recursive: true, force: true });
   note("  removed " + p);
 }
@@ -107,10 +104,127 @@ function copy(srcRel, destAbs) {
   fs.copyFileSync(src, destAbs);
   note("  copy " + srcRel + " -> " + destAbs);
 }
+// Rules files (AGENTS.md and the like) sit where users keep their own. Only an exact copy of
+// Honey's is overwritten or deleted. Anything else is moved to <file>.honey-backup, and a file
+// that was the user's own comes back on uninstall. Moved, not copied: it can be a link into
+// someone's dotfiles.
+// rulesKind: null (no file), "honey", "changed" (Honey's, edited or from another version) or "own".
+function rulesKind(p, srcRel) {
+  const text = (f) => fs.readFileSync(f, "utf8").replace(/\r\n/g, "\n");
+  try {
+    const body = text(p);
+    if (HONEY_OFF.test(body) || body === text(path.join(REPO, srcRel))) return "honey";
+    return HONEY_START.test(body) ? "changed" : "own";
+  } catch (e) {
+    return e.code === "ENOENT" ? null : "own";
+  }
+}
+function setAside(p) {
+  let backup = p + ".honey-backup";
+  if (fs.existsSync(backup)) backup += "-" + Date.now();
+  if (!DRY) fs.renameSync(p, backup);
+  note((DRY ? "  [dry-run] " : "  ! ") + p + " is not this version's copy of Honey's rules: " + (DRY ? "would be " : "") + "saved as " + backup);
+}
+function copyRules(srcRel, dest) {
+  fs.accessSync(path.join(REPO, srcRel)); // before the user's file is touched
+  if (!["honey", null].includes(rulesKind(dest, srcRel))) setAside(dest);
+  copy(srcRel, dest);
+}
+function removeRules(p, srcRel = "AGENTS.md") {
+  const kind = rulesKind(p, srcRel);
+  if (!kind) return;
+  if (kind === "own") return note("  kept " + p + " (not Honey's copy)");
+  if (kind === "changed") setAside(p);
+  else remove(p);
+  const base = path.basename(p) + ".honey-backup"; // the names sort by age
+  const backup = fs.readdirSync(path.dirname(p)).filter((f) => f.startsWith(base)).sort().reverse()
+    .map((f) => path.join(path.dirname(p), f)).find((f) => rulesKind(f, srcRel) === "own");
+  if (!backup) return;
+  if (!DRY) fs.renameSync(backup, p);
+  note((DRY ? "  [dry-run] restore " : "  restored ") + p + " from " + backup);
+}
+// ---- output compressor (Codex, OpenCode) -----------------------------------
+// Claude Code runs it from the plugin. These two get a copy in <config>/honey, because
+// this package may be an npx temp dir that is gone tomorrow.
+const RUNTIME = [
+  ...["logcompress-hook", "logcompress-hook-impl", "logcompress", "shrink", "honey-state"].map((f) => "hooks/" + f + ".js"),
+  "eso/ccr.js", "eso/index.js",
+];
+const copyRuntime = (dir) => RUNTIME.forEach((f) => copy(f, path.join(dir, "honey", f)));
+
+const CODEX_HOOKS = path.join(CODEX_DIR, "hooks.json");
+const CODEX_HOOK = path.join(CODEX_DIR, "honey", "hooks", "logcompress-hook.js");
+const isOurs = (group) => JSON.stringify(group).includes("logcompress-hook.js");
+
+// hooks.json is the user's: keep every other hook, and leave a file we can't parse alone.
+// `edit` gets the PostToolUse groups and returns the new list, or null for no change.
+function editCodexHooks(edit) {
+  let file = {};
+  try {
+    file = JSON.parse(fs.readFileSync(CODEX_HOOKS, "utf8"));
+  } catch (e) {
+    if (e.code !== "ENOENT") {
+      failures++;
+      return note("  ! " + CODEX_HOOKS + " is not valid JSON — left alone, output compression not changed");
+    }
+  }
+  const { PostToolUse = [], ...events } = file.hooks || {};
+  const groups = edit(PostToolUse);
+  if (!groups) return;
+  if (DRY) return note("  [dry-run] update " + CODEX_HOOKS);
+  if (groups.length) events.PostToolUse = groups;
+  if (!Object.keys(events).length && Object.keys(file).every((k) => k === "hooks")) {
+    fs.rmSync(CODEX_HOOKS, { force: true });
+  } else {
+    fs.mkdirSync(CODEX_DIR, { recursive: true });
+    // Write-then-rename: a crash halfway must not cost the user their own hooks.
+    fs.writeFileSync(CODEX_HOOKS + ".honey-tmp", JSON.stringify({ ...file, hooks: events }, null, 2) + "\n");
+    fs.renameSync(CODEX_HOOKS + ".honey-tmp", CODEX_HOOKS);
+  }
+  note("  updated " + CODEX_HOOKS);
+}
+function installCodexHook() {
+  copyRuntime(CODEX_DIR);
+  // Codex ties its approval to the exact command, so an entry that is already there stays
+  // as it is. The absolute node comes first because apps start without the shell's PATH;
+  // `|| true` keeps a removed node from failing every command Codex runs.
+  const hook = '"' + CODEX_HOOK + '" --codex';
+  editCodexHooks((groups) => groups.some(isOurs) ? null : [...groups, {
+    matcher: "Bash",
+    hooks: [{
+      type: "command",
+      command: '"' + process.execPath + '" ' + hook + " 2>/dev/null || node " + hook + " 2>/dev/null || true",
+      commandWindows: '"' + process.execPath + '" ' + hook,
+      timeout: 10,
+    }],
+  }]);
+  note("  approve the hook once in Codex (type /hooks) — Codex skips new hooks until you do");
+}
+function installOpencodePlugin() {
+  // Before 1.3 OpenCode calls every plugin as a function, and stops on this one.
+  let version = "";
+  try {
+    version = cp.execSync("opencode --version", { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 10000 }).trim();
+  } catch {} // not on PATH: the desktop app
+  if (/^v?(0|1\.[0-2])\./.test(version)) return note("  output compression skipped: OpenCode " + version + " is too old, update it and run this again");
+  copyRuntime(OPENCODE_DIR);
+  copy("hooks/opencode-plugin.mjs", path.join(OPENCODE_DIR, "plugins", "honey.js"));
+}
+
 // ---- statusline (Claude Code) ---------------------------------------------
 const SL_DIR = path.join(CLAUDE_DIR, "honey");
 const SL_PATH = path.join(SL_DIR, "statusline.js");
 const settingsPath = path.join(CLAUDE_DIR, "settings.json");
+
+// settings.json is the user's: missing or empty reads as {}, anything we can't parse as null.
+function readSettings() {
+  try {
+    // trim() also drops a byte order mark, which PowerShell and Notepad can leave behind.
+    return JSON.parse(fs.readFileSync(settingsPath, "utf8").trim() || "{}");
+  } catch (e) {
+    return e.code === "ENOENT" ? {} : null;
+  }
+}
 
 function installStatusline() {
   if (MINIMAL) return;
@@ -120,12 +234,11 @@ function installStatusline() {
   copy("hooks/eco-config.json", path.join(SL_DIR, "eco-config.json"));
   const cmd = 'node "' + SL_PATH + '"';
   if (DRY) return note("  [dry-run] wire statusLine in " + settingsPath);
-  let settings = {};
-  try {
-    settings = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
-  } catch {}
-  if (settings.statusLine) {
-    note("  statusLine already set — add this manually if you want the badge:");
+  const settings = readSettings();
+  if (!settings || settings.statusLine) {
+    if (!settings) failures++;
+    note((settings ? "  statusLine already set" : "  ! " + settingsPath + " is not valid JSON, left alone") +
+      " — add this manually if you want the badge:");
     note('    "statusLine": { "type": "command", "command": ' + JSON.stringify(cmd) + " }");
     return;
   }
@@ -137,8 +250,10 @@ function installStatusline() {
 function removeStatusline() {
   if (DRY) return note("  [dry-run] remove statusLine + " + SL_DIR);
   try {
-    const settings = JSON.parse(fs.readFileSync(settingsPath, "utf8"));
-    if (settings.statusLine && String(settings.statusLine.command || "").includes(SL_PATH)) {
+    const settings = readSettings();
+    if (!settings) {
+      note("  ! " + settingsPath + " is not valid JSON, left alone — remove Honey's statusLine by hand if it is there");
+    } else if (settings.statusLine && String(settings.statusLine.command || "").includes(SL_PATH)) {
       delete settings.statusLine;
       fs.writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\n");
       note("  removed statusLine from settings.json");
@@ -150,6 +265,21 @@ function removeStatusline() {
 }
 
 // ---- agent matrix ---------------------------------------------------------
+// The portable core ships without Claude's hook commands. A Rovo skill may already be
+// linked to another agent's copy: that one is left alone.
+function rovoSkill(uninstall) {
+  const src = path.join(".openclaw", "skills", "honey", "SKILL.md");
+  const skills = path.join(ROVO_DIR, "skills");
+  const dir = path.join(skills, "honey");
+  const file = path.join(dir, "SKILL.md");
+  for (const p of [ROVO_DIR, skills, dir, file]) {
+    const stat = fs.lstatSync(p, { throwIfNoEntry: false });
+    if (stat && !(p === file ? stat.isFile() : stat.isDirectory())) return note("  kept " + p + " (a link, or not Honey's)");
+  }
+  if (uninstall) removeRules(file, src);
+  else copyRules(src, file);
+}
+
 // CLI agents install globally via their plugin/extension manager.
 const CLI_AGENTS = [
   {
@@ -176,21 +306,25 @@ const CLI_AGENTS = [
   {
     id: "codex",
     name: "Codex",
-    detect: () => which("codex") || dirExists(path.join(HOME, ".codex")),
+    detect: () => which("codex") || dirExists(CODEX_DIR),
     // `add`, not `install` — Codex's verb, matching its `remove`. Without it the
     // marketplace was registered and the plugin never installed, so the only
     // thing Honey actually delivered to Codex was the AGENTS.md copy below.
     install: () => {
       run("codex plugin marketplace add " + SLUG);
       run("codex plugin add honey@greenpt");
-      copy("AGENTS.md", path.join(HOME, ".codex", "AGENTS.md"));
+      copyRules("AGENTS.md", path.join(CODEX_DIR, "AGENTS.md"));
+      installCodexHook();
     },
+    hooks: installCodexHook,
     // Codex has no `plugin uninstall` — it is `plugin remove`. The install also
     // copies ~/.codex/AGENTS.md, which nothing else cleans up.
     uninstall: () => {
       run("codex plugin remove honey@greenpt");
       run("codex plugin marketplace remove greenpt");
-      remove(path.join(HOME, ".codex", "AGENTS.md"), MARKER);
+      removeRules(path.join(CODEX_DIR, "AGENTS.md"));
+      editCodexHooks((groups) => groups.some(isOurs) ? groups.filter((g) => !isOurs(g)) : null);
+      remove(path.join(CODEX_DIR, "honey"));
     },
   },
   {
@@ -202,12 +336,12 @@ const CLI_AGENTS = [
     install: () => {
       run("omp plugin marketplace add " + SLUG);
       run("omp plugin install honey@greenpt");
-      copy("AGENTS.md", path.join(HOME, ".omp", "agent", "AGENTS.md"));
+      copyRules("AGENTS.md", path.join(HOME, ".omp", "agent", "AGENTS.md"));
     },
     uninstall: () => {
       run("omp plugin uninstall honey@greenpt");
       run("omp plugin marketplace remove greenpt");
-      remove(path.join(HOME, ".omp", "agent", "AGENTS.md"), MARKER);
+      removeRules(path.join(HOME, ".omp", "agent", "AGENTS.md"));
     },
   },
   {
@@ -263,6 +397,13 @@ const CLI_AGENTS = [
     },
   },
   {
+    id: "rovo",
+    name: "Rovo CLI",
+    detect: () => which("rovo") || dirExists(ROVO_DIR),
+    install: () => rovoSkill(false),
+    uninstall: () => rovoSkill(true),
+  },
+  {
     id: "opencode",
     name: "OpenCode",
     detect: () => which("opencode") || dirExists(OPENCODE_DIR),
@@ -271,14 +412,18 @@ const CLI_AGENTS = [
     // Verify with `opencode debug skill` (the earlier per-repo .opencode/AGENTS.md
     // needed an opencode.json `instructions` entry and silently did nothing without one).
     install: () => {
-      copy("AGENTS.md", path.join(OPENCODE_DIR, "AGENTS.md"));
+      copyRules("AGENTS.md", path.join(OPENCODE_DIR, "AGENTS.md"));
       for (const s of OPENCLAW_SKILLS)
         copy(path.join("skills", s, "SKILL.md"), path.join(OPENCODE_DIR, "skills", s, "SKILL.md"));
+      installOpencodePlugin();
       note("  always-on via AGENTS.md; check with: opencode debug skill");
     },
+    hooks: installOpencodePlugin,
     uninstall: () => {
-      remove(path.join(OPENCODE_DIR, "AGENTS.md"), MARKER);
+      removeRules(path.join(OPENCODE_DIR, "AGENTS.md"));
       for (const s of OPENCLAW_SKILLS) remove(path.join(OPENCODE_DIR, "skills", s));
+      remove(path.join(OPENCODE_DIR, "plugins", "honey.js"));
+      remove(path.join(OPENCODE_DIR, "honey"));
     },
   },
 ];
@@ -321,7 +466,7 @@ function install() {
       note("\nPer-repo rule files:");
       for (const a of targets) {
         any = true;
-        copy(a.src, path.join(process.cwd(), a.dest));
+        copyRules(a.src, path.join(process.cwd(), a.dest));
         if (a.post) a.post(process.cwd(), a.dest);
       }
     }
@@ -334,6 +479,11 @@ function install() {
     note(failures + " command(s) failed — Honey may be only partly installed.");
     process.exitCode = 1;
   }
+}
+
+function installHooks() {
+  for (const a of CLI_AGENTS) if (a.hooks && wanted(a.id) && (onlyIds.length || a.detect())) a.hooks();
+  if (failures) process.exitCode = 1;
 }
 
 function uninstall() {
@@ -454,6 +604,7 @@ if (require.main === module) {
   if (has("--help")) help();
   else if (has("--list")) list();
   else if (has("--uninstall")) uninstall();
+  else if (HOOKS_ONLY) installHooks();
   else if (!explicit && ttyAvailable()) wizard();
   else install();
 }

@@ -58,19 +58,20 @@ PATH. Safe to re-run; skips tools you don't have.
 | Platform | Install |
 |----------|---------|
 | Claude Code | `/plugin marketplace add Green-PT/honey-for-devs` then `/plugin install honey@greenpt` |
-| Codex | `codex plugin marketplace add Green-PT/honey-for-devs` then `codex plugin add honey@greenpt` |
+| Codex | `codex plugin marketplace add Green-PT/honey-for-devs` then `codex plugin add honey@greenpt`. `node bin/install.js --only codex` also adds the [output compressor](handoffs-and-big-input.md) (approve it once with `/hooks`) |
 | oh-my-pi (`omp`) | `omp plugin marketplace add Green-PT/honey-for-devs` then `omp plugin install honey@greenpt` |
 | GitHub Copilot CLI | `copilot plugin marketplace add Green-PT/honey-for-devs` then `copilot plugin install honey@greenpt` |
 | Gemini CLI | `gemini extensions install https://github.com/Green-PT/honey-for-devs` |
 | OpenClaw | `clawhub install honey` (companions: `clawhub install honey-review`, …) |
 | Hermes Agent | `node bin/install.js --only hermes` — copies `.hermes/skills/` into `~/.hermes/skills/`; activate with `/honey` (workspace `AGENTS.md` is always-on) |
-| Lumo Code | `lumo plugin add github:veroes21/honey` — then `/honey` once to turn it on (or copy `AGENTS.md` into your project for always-on); see [lumo.md](lumo.md) |
+| Lumo Code | `lumo plugin add github:Green-PT/honey-for-devs` — then `/honey` once to turn it on (or copy `AGENTS.md` into your project for always-on); see [lumo.md](lumo.md) |
+| Atlassian Rovo CLI | `node bin/install.js --only rovo` — installs the core skill in `~/.rovo/skills/honey/` without hooks |
 | Cursor | copy `.cursor/rules/honey.mdc` into your project |
 | Windsurf | copy `.windsurf/rules/honey.md` into your project |
 | Cline | copy `.clinerules/honey.md` into your project (token-conscious: the compact `skills/honey/cline-rule.md`) |
 | GitHub Copilot (editor) | copy `.github/copilot-instructions.md` into your project |
 | Kiro | copy `.kiro/steering/honey.md` (project or `~/.kiro/steering/`) |
-| OpenCode | `node bin/install.js --only opencode` — copies `AGENTS.md` to `~/.config/opencode/AGENTS.md` (always-on in every project) and `skills/` into `~/.config/opencode/skills/` as native skills; verify with `opencode debug skill` |
+| OpenCode | `node bin/install.js --only opencode` — copies `AGENTS.md` to `~/.config/opencode/AGENTS.md` (always-on in every project) and `skills/` into `~/.config/opencode/skills/` as native skills, plus the [output compressor](handoffs-and-big-input.md) plugin; verify with `opencode debug skill` |
 | Kilo Code | copy `.kilo/rules/honey.md` into your project (auto-discovered; `.kilocode/rules/` also works) |
 | Kimi Code | `/plugins install https://github.com/Green-PT/honey-for-devs`, then `/reload` (`AGENTS.md` goes into the system prompt, skills load on demand) |
 | Devin CLI | `devin plugins install Green-PT/honey-for-devs` |

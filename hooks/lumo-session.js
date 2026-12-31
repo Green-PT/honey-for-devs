@@ -7,41 +7,7 @@
 const fs = require("fs");
 const { activeMode } = require("./lumo-state.js");
 
-const SAFE_PATH = /^[A-Za-z0-9._@+\/-]{1,120}$/;
-const SHARED_DIR = /(^|\/)(utils?|helpers?|lib|common|shared|core)\//i;
-
-function repoMap(cwd) {
-  if (!cwd || process.env.HONEY_MAP === "0") return "";
-  let out;
-  try {
-    out = require("child_process").execFileSync("git", ["-C", cwd, "ls-files", "-s"], {
-      encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 1000, maxBuffer: 64 << 20,
-    });
-  } catch (e) {
-    return "";
-  }
-  const dirs = {};
-  const shared = [];
-  out.split("\n").forEach((line) => {
-    const tab = line.indexOf("\t");
-    if (tab < 0 || line.slice(0, 6) === "120000") return; // symlink
-    const p = line.slice(tab + 1);
-    if (!SAFE_PATH.test(p)) return;
-    const slash = p.indexOf("/");
-    const top = slash < 0 ? "." : p.slice(0, slash + 1);
-    dirs[top] = (dirs[top] || 0) + 1;
-    if (SHARED_DIR.test(p) && !/(test|spec)/i.test(p)) shared.push(p);
-  });
-  const tops = Object.keys(dirs).sort((a, b) => dirs[b] - dirs[a]).slice(0, 12);
-  if (!tops.length) return "";
-  let map = "Repo map (reuse before writing): " +
-    tops.map((d) => d + " " + dirs[d]).join(", ") + ".";
-  if (shared.length) {
-    map += " Shared code: " + shared.slice(0, 15).join(", ") +
-      (shared.length > 15 ? " (+" + (shared.length - 15) + " more)" : "") + ".";
-  }
-  return map;
-}
+const { repoMap } = require("./honey-session.js");
 
 function directive(mode) {
   return `Honey mode is ACTIVE (intensity: ${mode}). Apply the "honey" skill ` +

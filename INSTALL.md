@@ -94,7 +94,8 @@ Global, no per-repo step: copies the root `AGENTS.md` to
 `~/.config/opencode/AGENTS.md`, which OpenCode loads as always-on instructions in
 every project, and the canonical [`skills/`](skills/) as native SKILL.md packages
 in `~/.config/opencode/skills/` — the core `honey` skill plus the companions.
-Restart OpenCode, then verify it actually loaded:
+The output compressor goes in `~/.config/opencode/plugins/honey.js` and works in OpenCode 2
+and in OpenCode 1 from 1.18.29. Restart OpenCode, then verify the skills actually loaded:
 
 ```bash
 opencode debug skill     # lists honey + companions and the path each came from
@@ -108,6 +109,23 @@ in `opencode.json` `instructions`; without that registration OpenCode never read
 the file, so an install could silently do nothing. For repo-scoped Honey,
 commit the root `AGENTS.md` instead (`node bin/install.js --only agents
 --with-init`) — OpenCode reads it natively.
+
+If you already have your own `AGENTS.md` (or another rules file) where Honey's goes, for
+any agent, the installer moves it to `AGENTS.md.honey-backup` and says so. The same goes
+for a Honey file you edited, or one from another version. Copy what you still want into
+the new file. Uninstall puts your own global one back.
+
+## Option A7 — Atlassian Rovo CLI
+
+```bash
+node bin/install.js --only rovo
+```
+
+This copies the portable core skill to `~/.rovo/skills/honey/SKILL.md` for the
+standalone `rovo` CLI, the successor of Rovo Dev CLI. It leaves project instructions and
+hooks alone, and installs nothing when `~/.rovo` or the skill folder is a link. Run it again
+to update; a copy you edited is saved as `SKILL.md.honey-backup` first. To uninstall, run
+`node bin/install.js --uninstall --only rovo`.
 
 ## Option B — One-line installer (all agents)
 
@@ -147,8 +165,9 @@ Pass flags through the pipe with `bash -s --`, e.g.
 | `--yes`, `-y` | Skip the wizard; non-interactive auto-detect install |
 | `--all` | Install detected CLI agents + statusline badge |
 | `--minimal` | Plugin/extension installs only; skip the statusline wiring |
-| `--only <id>` | Restrict to one agent (repeatable). IDs: `claude`, `codex`, `omp`, `copilot`, `gemini`, `cursor`, `windsurf`, `cline`, `copilot-editor`, `opencode`, `openclaw`, `hermes`, `kilo`, `kiro`, `agents` |
+| `--only <id>` | Restrict to one agent (repeatable). IDs: `claude`, `codex`, `omp`, `copilot`, `gemini`, `cursor`, `windsurf`, `cline`, `copilot-editor`, `opencode`, `openclaw`, `hermes`, `rovo`, `kilo`, `kiro`, `agents` |
 | `--with-init` | Also drop editor rule files into the **current directory** |
+| `--hooks` | Only (re)wire the output compressor of Codex and OpenCode |
 | `--dry-run` | Print every action without writing anything (works inside the wizard too) |
 | `--list` | Show the agent matrix and what's detected |
 | `--uninstall` | Remove Honey from detected agents |

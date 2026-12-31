@@ -4,6 +4,7 @@ const assert = require("node:assert");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
+const { spawnSync } = require("node:child_process");
 const { memoryIssues, fidelity, MEMORY_LINES } = require("../bin/check");
 const { compress } = require("../hooks/precompress");
 
@@ -57,4 +58,17 @@ test("precompress keeps every fact honey-check guards", () => {
     const { problems } = fidelity(input, compress(input).text);
     assert.deepStrictEqual(problems, [], input);
   }
+});
+
+test("memory: a long run of punctuation stays fast, and escape codes in a file are not printed", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "honey-check-"));
+  const file = path.join(root, "CLAUDE.md");
+  fs.writeFileSync(file, `${"!".repeat(200000)}x @${"!".repeat(200000)}x`);
+  const start = Date.now();
+  memoryIssues([file], root);
+  assert.ok(Date.now() - start < 2000);
+  fs.writeFileSync(file, "@./\x1b[31mred\x9b.md");
+  const { stdout } = spawnSync(process.execPath, [path.join(__dirname, "..", "bin", "check.js"), "memory", file], { encoding: "utf8" });
+  assert.match(stdout, /broken-import/);
+  assert.doesNotMatch(stdout, /[\x1b\x9b]/);
 });

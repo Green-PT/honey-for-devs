@@ -36,10 +36,31 @@ function modelClass(model, cfg) {
 
 // tokens: output count, or {input, output, cache_read, cache_write} (bench/pricing shape;
 // input = uncached). Cache writes are freshly prefilled input, so they weigh as uncached.
-// tokens.impact (readImpact's per-model entry) switches to GreenPT's measured figures.
+// tokens.impact (readImpact's per-model entry) is GreenPT's measured footprint for the
+// replies it covers; only tokens beyond those (replies from before the proxy recorded
+// impact) are estimated with SAEF.
 function estimate(model, tokens, cfg) {
   cfg = cfg || loadConfig();
   const t = typeof tokens === "number" ? { output: tokens } : tokens || {};
+  const m = t.impact;
+  if (m && m.emissions_ug > 0) {
+    const rest = {};
+    for (const k of ["input", "output", "cache_read", "cache_write"]) rest[k] = Math.max(0, (t[k] || 0) - (m[k] || 0));
+    const e = estimate(model, rest, cfg);
+    const kwh = m.energy_wms / 3.6e9; // 1 kWh = 3.6e9 W·ms
+    const water = (kwh / cfg.greenpt.pue) * cfg.greenpt.wue_l_per_kwh * 1000; // WUE is per IT kWh
+    const gco2 = m.emissions_ug / 1e6;
+    return {
+      class: "measured",
+      assumed: false,
+      effTokens: estimate(model, { ...t, impact: null }, cfg).effTokens,
+      energyKwh: kwh + e.energyKwh,
+      gco2: gco2 + e.gco2,
+      gco2High: gco2 + e.gco2High,
+      waterMl: water + e.waterMl,
+      waterMlExclHydro: water + e.waterMlExclHydro,
+    };
+  }
   const { input = 0, output = 0, cache_read = 0, cache_write = 0 } = t;
   const tb = cfg.token_basis;
   const cls = modelClass(model, cfg);
@@ -47,15 +68,9 @@ function estimate(model, tokens, cfg) {
   const eff = (output + tb.w_in * (input + cache_write) + tb.w_cache * cache_read) / tb.d;
   const billed = input + output + cache_read + cache_write;
   const training = (billed / 1e6) * f.training_kg_per_m_billed;
-  const m = t.impact;
-  if (m && m.emissions_ug > 0) {
-    const kwh = m.energy_wms / 3.6e9; // 1 kWh = 3.6e9 W·ms
-    const water = (kwh / cfg.greenpt.pue) * cfg.greenpt.wue_l_per_kwh * 1000; // WUE is per IT kWh
-    const gco2 = m.emissions_ug / 1e6;
-    return { class: "measured", effTokens: eff, energyKwh: kwh, gco2, gco2High: gco2, waterMl: water, waterMlExclHydro: water };
-  }
   return {
     class: cls,
+    assumed: !cfg.class_rules.some((r) => r.match.some((s) => String(model || "").toLowerCase().includes(s))),
     effTokens: eff,
     energyKwh: (eff / 1e6) * f.facility_kwh_per_m_eff,
     gco2: ((eff / 1e6) * f.footprint_kg_per_m_eff + training) * 1000,
@@ -105,7 +120,9 @@ function savingsInfo(cfg, mode, model) {
   };
 }
 
-// Per-session GreenPT impact sums: { model: {energy_wms, emissions_ug, replies} }.
+// Per-session GreenPT impact sums: { model: {energy_wms, emissions_ug, replies, input,
+// output, cache_read} } — the tokens are the replies' own, so estimate() knows what the
+// measurement covers. input excludes cached tokens, as in the Anthropic transcript.
 // shortcut: one small file per session, never pruned; add cleanup if the folder grows.
 function impactFile(session) {
   if (!/^[\w-]+$/.test(String(session))) return null; // a request header becomes a path: no traversal
@@ -114,7 +131,7 @@ function impactFile(session) {
 }
 
 // Never throws: a failed write must not break the proxied reply.
-function recordImpact(session, model, impact) {
+function recordImpact(session, model, impact, usage = {}) {
   const file = impactFile(session);
   const e = impact && impact.energy, c = impact && impact.emissions;
   if (!file || !e || !c || e.unit !== "Wms" || c.unit !== "ugCO2e") return;
@@ -122,9 +139,13 @@ function recordImpact(session, model, impact) {
     let all = {};
     try { all = JSON.parse(fs.readFileSync(file, "utf8")); } catch {}
     const m = (all[model] = all[model] || { energy_wms: 0, emissions_ug: 0, replies: 0 });
+    const cached = Number(usage.prompt_tokens_details?.cached_tokens) || 0;
     m.energy_wms += Number(e.total) || 0;
     m.emissions_ug += Number(c.total) || 0;
     m.replies += 1;
+    m.input = (m.input || 0) + Math.max(0, (Number(usage.prompt_tokens) || 0) - cached);
+    m.output = (m.output || 0) + (Number(usage.completion_tokens) || 0);
+    m.cache_read = (m.cache_read || 0) + cached;
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, JSON.stringify(all)); // sync: no interleaving within one proxy
   } catch {}

@@ -42,14 +42,19 @@ hash from the sentinel and run `eson retrieve <hash>`.
 
 ## Always-on hook (entry-time GC)
 
-While Honey is active, a registered PostToolUse hook applies this automatically to
-Bash output — no opt-in per call. Big uniform JSON arrays (≥20 items, ≥2k chars) are
+While Honey is active, a hook applies this automatically to Bash output in Claude Code,
+Codex and OpenCode — no opt-in per call. Big uniform JSON arrays (≥20 items, ≥5k chars) are
 crushed; repetitive text (≥25 lines) gets consecutive repeats collapsed to `⟨×N⟩`.
-The original is always stashed first, and the rewritten result ends with the exact
-`eson retrieve <hash>` command that restores it. `/honey off` disables the hook;
+The original is always saved first. The sample always holds the first and last row and
+each number column's lowest and highest. The rewritten result ends with a note: how many
+rows are shown, counts per category (`By severity: warning 86, error 4`), and the path of
+the saved file, one row per line. Take counts from the note. For a row that isn't shown,
+`grep` the file; don't read it whole, that costs more than the sample saved.
+`/honey off` disables the hook;
 history already in context is immutable — this fires at entry, the only place a
 hook can act.
 
-Caveat: the hook needs Claude Code 2.1.121+; older builds can't rewrite Bash output
-(a session-start warning tells you). Manual `some-tool | eson crush` piping works on
+Caveats: Claude Code needs 2.1.121+; older builds can't rewrite Bash output (a
+session-start warning tells you). Codex runs the hook only after you approve it once
+with `/hooks`. Manual `some-tool | eson crush` piping works on
 any version — prefer it there.

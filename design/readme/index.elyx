@@ -1,0 +1,6 @@
+import "readme/hero.elyx" as H
+import "readme/compress.elyx" as C
+
+// Every figure the README uses, on one board.
+heroFigure = frame : H.hero {left: 0px, top: 0px}
+compressFigure = frame : C.compress {left: 0px, top: 620px}

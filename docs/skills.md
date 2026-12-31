@@ -3,7 +3,8 @@
 
 Honey is one always-on core plus a family of on-demand tools. The core is a
 *writing style* (it must be the default to pay off); the rest are *actions* you
-reach for at a specific moment.
+reach for at a specific moment. The command-line tools (`honey doctor`, `honey-usage`,
+`honey-check`, `eson`) are in [cli.md](cli.md).
 
 | Name | Kind | What it does |
 |------|------|--------------|

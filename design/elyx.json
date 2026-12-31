@@ -1,0 +1,4 @@
+{
+  "assets": { "include": ["assets"] },
+  "fonts": { "include": ["fonts"] }
+}

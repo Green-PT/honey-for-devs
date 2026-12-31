@@ -7,6 +7,7 @@ const path = require("path");
 const crypto = require("crypto");
 const { decode, encode } = require("../eso");
 const { crush } = require("../eso/ccr");
+const { stash } = require("../hooks/shrink");
 
 // CCR cache: one <hash>.json per crushed array. Override dir with HONEY_CCR_DIR.
 // Default is a fixed absolute dir so retrieve finds what crush wrote regardless
@@ -31,11 +32,7 @@ try {
   } else if (cmd === "crush") {
     const array = JSON.parse(fs.readFileSync(0, "utf8"));
     const { view, hash } = crush(array);
-    if (hash) {
-      const dir = ccrDir();
-      fs.mkdirSync(dir, { recursive: true });
-      fs.writeFileSync(path.join(dir, `${hash}.json`), JSON.stringify(array));
-    }
+    if (hash) stash(JSON.stringify(array), ccrDir(), hash);
     process.stdout.write(JSON.stringify(view) + "\n");
   } else if (cmd === "stash") {
     // Offload an arbitrary text block (a file body, bulky tool output) and print a handle.
@@ -44,9 +41,7 @@ try {
     // context until needed.
     const text = fs.readFileSync(0, "utf8");
     const hash = crypto.createHash("sha256").update(text).digest("hex").slice(0, 16);
-    const dir = ccrDir();
-    fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, `${hash}.json`), text);
+    stash(text, ccrDir(), hash);
     process.stdout.write(`<<honey:${hash} ${Buffer.byteLength(text)}_bytes_stashed>>\n`);
   } else if (cmd === "retrieve") {
     const hash = process.argv[3];

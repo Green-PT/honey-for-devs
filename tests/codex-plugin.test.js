@@ -41,6 +41,6 @@ test('the marketplace points at the subdirectory, never the repo root', () => {
 });
 
 test('the Codex manifest declares no hooks', () => {
-  // codex features list -> plugin_hooks: removed. A hooks key can never fire.
+  // bin/install.js wires ~/.codex/hooks.json; a second copy here would run twice.
   assert.equal(JSON.parse(manifest()).hooks, undefined);
 });
