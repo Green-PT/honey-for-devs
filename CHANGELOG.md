@@ -16,6 +16,8 @@ tagged on `main`.
   stopping for every agent that uses it.
 - `honey-check` stays fast on lines with long runs of punctuation, and prints no terminal
   control codes from the files it reads.
+- `honey-usage` bills GPT-5.5 and GPT-5.4 requests over 272K tokens at OpenAI's
+  long-context rate.
 
 ## 1.5.1 — 2026-12-29
 

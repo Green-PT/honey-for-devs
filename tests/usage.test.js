@@ -329,6 +329,9 @@ test("unit: dollars() rates and cache multipliers mirror bench/pricing.json", ()
   close(dollars("claude-haiku-5-5", big) + longExtra("claude-haiku-5-5", big), 5 * dollars("claude-haiku-5-5", big));
   assert.equal(longExtra("claude-haiku-5-5", { input: 99000, output: 1000 }), 0);
   assert.equal(longExtra("claude-opus-5-5", big), 0);
+  const long = { input: 1000, cache_read: 300000, output: 1000 }; // GPT-5.5 over 272K: 2x in, 1.5x out
+  close(dollars("gpt-5.5", long) + longExtra("gpt-5.5", long), 0.01 + 0.3 + 0.045);
+  assert.equal(longExtra("gpt-5.4-mini", long), 0);
   // Claude Code keeps its cache for an hour: those writes are 2x input, not 1.25x.
   close(priced({ model: "claude-opus-5-5", input: 0, output: 0, cacheRead: 0, cacheWrite: 1e6, cacheWrite1h: 1e6 }), 4.0 * 2);
   close(priced({ model: "claude-opus-5-5", input: 0, output: 0, cacheRead: 0, cacheWrite: 1e6 }), 4.0 * 1.25);
@@ -347,7 +350,7 @@ test("unit: newest Claude and GPT-6.x ids resolve to their own rates", () => {
   close(out("gpt-6.1-terra"), 5.0);
   close(out("gpt-6-luna"), 0.5);
   close(out("gpt-6-astra"), 50.0);
-  close(dollars("gpt-6.2-astra", { cache_write: 1e6 }), 8.0 * 1.0); // OpenAI: no write premium
+  close(dollars("gpt-6.2-astra", { cache_write: 1e6 }), 8.0 * 1.0); // kept at 1x: Codex reports no cache writes
 });
 
 test("unit: day() is local-time YYYY-MM-DD", () => {
