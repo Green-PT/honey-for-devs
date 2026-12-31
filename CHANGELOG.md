@@ -3,6 +3,20 @@
 Every manifest carries the same version (`tests/versions.test.js` checks it). Releases are
 tagged on `main`.
 
+## Unreleased
+
+### Added
+- Atlassian's Rovo CLI: `node bin/install.js --only rovo` installs the core skill in
+  `~/.rovo/skills/honey/`. Thanks to Shubham Raizada.
+
+### Fixed
+- The output compressor works in OpenCode 2, which doesn't run plugins written for
+  version 1. Run `node bin/install.js --hooks --only opencode` to update it.
+- The local GreenPT proxy answers a request it can't read with an error, instead of
+  stopping for every agent that uses it.
+- `honey-check` stays fast on lines with long runs of punctuation, and prints no terminal
+  control codes from the files it reads.
+
 ## 1.5.1 — 2026-12-29
 
 ### Changed
