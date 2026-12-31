@@ -265,3 +265,14 @@ test('without the token nothing happens: options that use the key are not asked 
   assert.deepEqual([await status(url, 'Bearer t'), asked], [502, 1]);
   assert.deepEqual([await status(openUrl, ''), await status(openUrl, 'Bearer undefined')], [401, 401]);
 });
+
+test('valid JSON in an unknown shape is a 400, and the proxy keeps running', async (t) => {
+  const proxy = createProxy({ key: 'k', token: 't', model: 'm1', base: 'http://127.0.0.1:9' });
+  t.after(() => proxy.close());
+  const url = await listen(proxy);
+  for (const [path, body] of [['/v1/messages', 'null'], ['/v1/messages', '{"messages":[{"role":"user"}]}'], ['/v1/responses', '{"input":[null]}'], ['/v1/responses', '{"tools":5}']]) {
+    const r = await fetch(url + path, { method: 'POST', headers: { 'x-api-key': 't' }, body });
+    assert.equal(r.status, 400, body);
+    assert.equal((await r.json()).error.type, 'invalid_request_error');
+  }
+});

@@ -365,9 +365,14 @@ function createProxy(options) {
     // shortcut: ~4 chars/token estimate; GreenPT has no token-count endpoint.
     if (route === "count") return json(200, { input_tokens: Math.ceil(JSON.stringify(body).length / 4) });
 
+    let chat, custom;
+    try {
+      ({ chat, custom } = route === "anthropic" ? { chat: fromAnthropic(body) } : fromResponses(body));
+    } catch (e) { // valid JSON in a shape we don't know must not end the proxy
+      return json(400, { error: { type: "invalid_request_error", message: "cannot read this request: " + e.message } });
+    }
     const wanted = aliases[body.model] || body.model;
     const use = models.includes(wanted) ? wanted : model;
-    const { chat, custom } = route === "anthropic" ? { chat: fromAnthropic(body) } : fromResponses(body);
     const abort = new AbortController();
     res.on("close", () => abort.abort());
     let upstream;
