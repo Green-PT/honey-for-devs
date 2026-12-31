@@ -114,6 +114,19 @@ any agent, the installer moves it to `AGENTS.md.honey-backup` and says so. The s
 for a Honey file you edited, or one from another version. Copy what you still want into
 the new file. Uninstall puts your own global one back.
 
+## Option A7 — Atlassian Rovo CLI
+
+```bash
+node bin/install.js --only rovo
+```
+
+This copies the portable core skill to `~/.rovo/skills/honey/SKILL.md` for
+the standalone `rovo` CLI. It leaves shared skills, project instructions and
+hooks alone. To uninstall, run `node bin/install.js --uninstall --only rovo`.
+It removes the file only if it still matches the bundled copy. Both commands
+skip symlinks and different copies, including older versions. Move those aside
+before upgrading.
+
 ## Option B — One-line installer (all agents)
 
 macOS / Linux / WSL / Git Bash:
@@ -152,7 +165,7 @@ Pass flags through the pipe with `bash -s --`, e.g.
 | `--yes`, `-y` | Skip the wizard; non-interactive auto-detect install |
 | `--all` | Install detected CLI agents + statusline badge |
 | `--minimal` | Plugin/extension installs only; skip the statusline wiring |
-| `--only <id>` | Restrict to one agent (repeatable). IDs: `claude`, `codex`, `omp`, `copilot`, `gemini`, `cursor`, `windsurf`, `cline`, `copilot-editor`, `opencode`, `openclaw`, `hermes`, `kilo`, `kiro`, `agents` |
+| `--only <id>` | Restrict to one agent (repeatable). IDs: `claude`, `codex`, `omp`, `copilot`, `gemini`, `cursor`, `windsurf`, `cline`, `copilot-editor`, `opencode`, `openclaw`, `hermes`, `rovo`, `kilo`, `kiro`, `agents` |
 | `--with-init` | Also drop editor rule files into the **current directory** |
 | `--hooks` | Only (re)wire the output compressor of Codex and OpenCode |
 | `--dry-run` | Print every action without writing anything (works inside the wizard too) |

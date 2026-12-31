@@ -34,6 +34,7 @@ const URL = "https://github.com/" + SLUG;
 const HOME = os.homedir();
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(HOME, ".claude");
 const CODEX_DIR = process.env.CODEX_HOME || path.join(HOME, ".codex");
+const ROVO_DIR = path.join(HOME, ".rovo");
 const OPENCODE_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, ".config"), "opencode");
 // How every rules file Honey ever generated starts: frontmatter and comments, then the heading.
 const HONEY_START = /^\uFEFF?\s*(?:---\n(?:(?!---).*\n)*---\s*)?(?:<!--(?:(?!-->)[\s\S])*-->\s*)*(?:# )?Honey \(I Shrunk the AI\)/;
@@ -258,6 +259,24 @@ function removeStatusline() {
 }
 
 // ---- agent matrix ---------------------------------------------------------
+// The portable core ships without Claude's hook commands. A Rovo skill may
+// already be linked to another agent's copy or contain local edits.
+function rovoSkill(uninstall) {
+  const src = path.join(".openclaw", "skills", "honey", "SKILL.md");
+  const skills = path.join(ROVO_DIR, "skills");
+  const dir = path.join(skills, "honey");
+  const file = path.join(dir, "SKILL.md");
+  for (const p of [ROVO_DIR, skills, dir]) {
+    const stat = fs.lstatSync(p, { throwIfNoEntry: false });
+    if (stat && !stat.isDirectory()) return note("  kept " + p + " (expected a directory)");
+  }
+  const existing = fs.lstatSync(file, { throwIfNoEntry: false });
+  if (!existing) return uninstall ? undefined : copy(src, file);
+  if (!existing.isFile() || !fs.readFileSync(file).equals(fs.readFileSync(path.join(REPO, src))))
+    return note("  kept " + file + " (different contents)");
+  if (uninstall) remove(file);
+}
+
 // CLI agents install globally via their plugin/extension manager.
 const CLI_AGENTS = [
   {
@@ -373,6 +392,13 @@ const CLI_AGENTS = [
         note("  removed " + dir);
       }
     },
+  },
+  {
+    id: "rovo",
+    name: "Rovo CLI",
+    detect: () => which("rovo") || dirExists(ROVO_DIR),
+    install: () => rovoSkill(false),
+    uninstall: () => rovoSkill(true),
   },
   {
     id: "opencode",
