@@ -16,6 +16,7 @@ const MANIFESTS = [
   ".devin-plugin/plugin.json",
   ".claude-plugin/marketplace.json",
   "package-lock.json",
+  "plugin.json",
 ];
 
 test("every manifest carries package.json's version", () => {

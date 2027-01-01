@@ -17,7 +17,7 @@ measured:
 [Install](#install) · [Results](#results) · [The CLI](#the-honey-cli) · [Docs](#more)
 
 The skill works with **Claude (claude.ai and the API), Claude Code, Cursor, GitHub Copilot,
-Codex, Gemini CLI, Windsurf, Cline, OpenClaw, oh-my-pi, Kiro, Kilo Code, Hermes Agent, Rovo CLI,
+Codex, Gemini CLI, Windsurf, Cline, OpenClaw, oh-my-pi, Kiro, Kilo Code, Hermes Agent, Lumo Code, Rovo CLI,
 Kimi Code, Devin CLI, Grok Build, Qoder, Antigravity, and CodeBuddy**.
 
 ## Write less: the skill
@@ -150,6 +150,15 @@ repo's top-level folders and shared helpers, so the agent reuses before it write
 (`HONEY_MAP=0` turns the map off). A 🍯 badge shows the
 active mode in your statusline. If your client autocompletes `/honey` to
 `honey:honey`, that's the same command.
+
+### Lumo Code (plugin)
+
+```shell
+lumo plugin add github:Green-PT/honey-for-devs
+```
+
+Then `/honey` **once** to turn it on (`/honey lite|full|ultra|off`). Details:
+[docs/lumo.md](docs/lumo.md).
 
 Every other platform (Codex, Cursor, Copilot, Gemini CLI, Windsurf, Cline, Kiro, plain
 Claude and ChatGPT, …) and the one-line installer: [docs/platforms.md](docs/platforms.md).
