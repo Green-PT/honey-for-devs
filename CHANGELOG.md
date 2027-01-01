@@ -3,6 +3,12 @@
 Every manifest carries the same version (`tests/versions.test.js` checks it). Releases are
 tagged on `main`.
 
+## Unreleased
+
+### Added
+- Proton's Lumo Code: `node bin/install.js --only lumo` adds the skills, the session hook, a
+  status badge and `/honey`. Thanks to veroes21.
+
 ## 1.6.0 — 2026-12-31
 
 ### Added

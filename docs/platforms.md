@@ -64,7 +64,7 @@ PATH. Safe to re-run; skips tools you don't have.
 | Gemini CLI | `gemini extensions install https://github.com/Green-PT/honey-for-devs` |
 | OpenClaw | `clawhub install honey` (companions: `clawhub install honey-review`, …) |
 | Hermes Agent | `node bin/install.js --only hermes` — copies `.hermes/skills/` into `~/.hermes/skills/`; activate with `/honey` (workspace `AGENTS.md` is always-on) |
-| Lumo Code | `lumo plugin add github:Green-PT/honey-for-devs` — then `/honey` once to turn it on (or copy `AGENTS.md` into your project for always-on); see [lumo.md](lumo.md) |
+| Lumo Code | `node bin/install.js --only lumo` — adds Honey as a Lumo plugin: skills, session hook, status badge and `/honey`, which turns it on. See [lumo.md](lumo.md) |
 | Atlassian Rovo CLI | `node bin/install.js --only rovo` — installs the core skill in `~/.rovo/skills/honey/` without hooks |
 | Cursor | copy `.cursor/rules/honey.mdc` into your project |
 | Windsurf | copy `.windsurf/rules/honey.md` into your project |

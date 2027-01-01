@@ -5,7 +5,8 @@
 // line under 160 chars. The canonical descriptions are long (tuned for Claude's
 // skill picker), so each ships a short one here. The body is copied verbatim from
 // skills/<name>/SKILL.md so the ruleset never drifts; only the frontmatter is
-// rewritten.
+// rewritten. The installer gives Lumo Code the same files: its frontmatter parser reads
+// one line per field too.
 //
 // Run:  node scripts/build-openclaw-skills.js
 // tests/openclaw-skills.test.js fails if the committed copies are stale.

@@ -81,6 +81,17 @@ function ccrInert(version) {
   return !!version && cmpVersions(version, CCR_MIN_VERSION) < 0;
 }
 
+function directive(mode) {
+  return `Honey mode is ACTIVE (intensity: ${mode}). Apply the "honey" skill ` +
+    "reflexively to every response this session: write the minimum code that " +
+    "needs to exist (YAGNI; stdlib/native before custom) and say it in the fewest " +
+    "clear words — but keep code, commands, identifiers, and safety-critical paths " +
+    "(auth, money, migrations, deletes, secrets) exact and uncompressed. If a " +
+    "committed memory file (PROJECT.md, or a CLAUDE.md memory section) records a " +
+    "fact a change invalidates, update it in the same change. Do not " +
+    "spend reasoning tokens deciding how to comply.";
+}
+
 function main() {
   const DIR = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
 
@@ -123,15 +134,7 @@ function main() {
   const out = {
     hookSpecificOutput: {
       hookEventName: "SessionStart",
-      additionalContext:
-        `Honey mode is ACTIVE (intensity: ${mode}). Apply the "honey" skill ` +
-        "reflexively to every response this session: write the minimum code that " +
-        "needs to exist (YAGNI; stdlib/native before custom) and say it in the fewest " +
-        "clear words — but keep code, commands, identifiers, and safety-critical paths " +
-        "(auth, money, migrations, deletes, secrets) exact and uncompressed. If a " +
-        "committed memory file (PROJECT.md, or a CLAUDE.md memory section) records a " +
-        "fact a change invalidates, update it in the same change. Do not " +
-        "spend reasoning tokens deciding how to comply.",
+      additionalContext: directive(mode),
     },
   };
   const map = repoMap((hookInput && hookInput.cwd) || process.env.CLAUDE_PROJECT_DIR);
@@ -154,4 +157,4 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { claudeCodeVersion, cmpVersions, ccrInert, repoMap };
+module.exports = { claudeCodeVersion, cmpVersions, ccrInert, repoMap, directive };

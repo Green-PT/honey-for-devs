@@ -1,100 +1,113 @@
-#!/usr/bin/env node
-// The Lumo Code package (.lumo/skills/ + plugin.json + hooks/lumo-*.js) is
-// generated from skills/ by scripts/build-lumo-skills.js. These tests fail if
-// the committed copies are stale, if a description breaks Lumo's line-based
-// frontmatter parser, or if the hooks stop speaking Lumo's hook protocol.
+// The installer copies Honey to $LUMO_HOME/honey and adds it with `lumo plugin add`. These tests
+// run that copy, so a file the installer forgets fails here.
 
-const test = require('node:test');
+const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { execFileSync } = require('node:child_process');
-const { NAMES, render, outPath, LUMO_DESCRIPTIONS } = require('../scripts/build-lumo-skills');
-const { sourceBody } = require('../scripts/build-openclaw-skills');
+const { execFileSync, execSync, spawnSync } = require('node:child_process');
+const { NAMES } = require('../scripts/build-openclaw-skills');
 
-const ROOT = path.join(__dirname, '..');
-const HOOKS = path.join(ROOT, 'hooks');
+const INSTALL = path.join(__dirname, '..', 'bin', 'install.js');
+const tmp = (t) => {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'honey-lumo-'));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  return d;
+};
 
-function run(script, args, { env = {}, input = '' } = {}) {
-  return execFileSync(process.execPath, [path.join(HOOKS, script)].concat(args || []), {
-    input,
-    env: { ...process.env, ...env },
-    encoding: 'utf8',
-  });
+// A temporary home with a stand-in `lumo` that logs its arguments.
+function lumo(t) {
+  const home = tmp(t);
+  const bin = tmp(t);
+  const log = path.join(bin, 'log');
+  const fake = (code) => {
+    fs.writeFileSync(path.join(bin, 'lumo'), `#!/bin/sh\necho "$*" >> "${log}"\nexit ${code}\n`, { mode: 0o755 });
+    fs.writeFileSync(path.join(bin, 'lumo.cmd'), `@echo %*>> "${log}"\r\n@exit /b ${code}\r\n`);
+  };
+  fake(0);
+  const env = { ...process.env, HOME: home, USERPROFILE: home, LUMO_HOME: path.join(home, '.lumo'), LUMO_SOCKET: '',
+    CLAUDE_CONFIG_DIR: path.join(home, '.claude'), CLAUDE_PROJECT_DIR: home, PATH: bin + path.delimiter + process.env.PATH };
+  const plugin = path.join(env.LUMO_HOME, 'honey');
+  const install = (...args) => spawnSync(process.execPath, [INSTALL, '--only', 'lumo', ...args], { env, encoding: 'utf8' });
+  // Runs the command strings of the installed manifest, in a shell, as Lumo does.
+  const project = () => {
+    const root = tmp(t);
+    const { hooks, ui } = JSON.parse(fs.readFileSync(path.join(plugin, 'plugin.json'), 'utf8'));
+    const sh = ({ command }, LUMO_ARGS = '') => execSync(command,
+      { cwd: root, env: { ...env, LUMO_ROOT: root, LUMO_ARGS }, input: '{}', encoding: 'utf8' });
+    return { root, session: () => sh(hooks[0]), status: () => sh(ui.status), honey: (args) => sh(ui.commands[0], args) };
+  };
+  return { home, env, plugin, install, project, fake, sent: () => fs.readFileSync(log, 'utf8') };
 }
 
-function tempDirs() {
-  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'honey-lumo-home-'));
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'honey-lumo-proj-'));
-  return { home, root, env: { LUMO_HOME: home, LUMO_ROOT: root } };
-}
-
-for (const name of NAMES) {
-  test(`${name}: committed Lumo skill matches the generator`, () => {
-    const onDisk = fs.readFileSync(outPath(name), 'utf8').replace(/\r\n/g, '\n');
-    assert.equal(onDisk, render(name), 'stale — run: node scripts/build-lumo-skills.js');
-  });
-
-  test(`${name}: body is the canonical skills/${name} body, verbatim`, () => {
-    const onDisk = fs.readFileSync(outPath(name), 'utf8').replace(/\r\n/g, '\n');
-    assert.ok(onDisk.endsWith(sourceBody(name)), 'body drifted from skills/' + name);
-  });
-
-  test(`${name}: description is one line, no double quotes`, () => {
-    const d = LUMO_DESCRIPTIONS[name];
-    assert.ok(d && !d.includes('\n') && !d.includes('"'));
-  });
-}
-
-test('plugin.json is valid and wires the Lumo skills, hook, status and /honey command', () => {
-  const p = JSON.parse(fs.readFileSync(path.join(ROOT, 'plugin.json'), 'utf8'));
-  assert.equal(p.name, 'honey');
-  assert.equal(p.skills, '.lumo/skills');
-  assert.ok(p.hooks.some((h) => h.event === 'session_start' && h.command.includes('lumo-session.js')));
-  assert.ok(p.ui.status.command.includes('lumo-status.js'));
-  const cmd = p.ui.commands.find((c) => c.name === 'honey');
-  assert.ok(cmd && cmd.command.includes('lumo-command.js') && cmd.command.includes('$LUMO_ARGS'));
-  for (const name of NAMES) assert.ok(fs.existsSync(outPath(name)), `missing .lumo/skills/${name}`);
+test('install adds a complete plugin, uninstall removes it', (t) => {
+  const { home, plugin, install, sent } = lumo(t);
+  assert.match(install('--dry-run').stdout, /\[dry-run\] \$ lumo plugin add/);
+  assert.deepEqual(fs.readdirSync(home), []);
+  assert.equal(install().status, 0);
+  assert.match(sent(), /^plugin add .*honey/);
+  const manifest = JSON.parse(fs.readFileSync(path.join(plugin, 'plugin.json'), 'utf8'));
+  const commands = [...manifest.hooks, manifest.ui.status, ...manifest.ui.commands].map((c) => c.command);
+  assert.equal(commands.length, 3);
+  // Forward slashes and no ${PLUGIN_DIR}: on Windows Lumo would fill in a path Git Bash breaks.
+  for (const c of commands) assert.ok(!c.includes('\\') && fs.existsSync(c.match(/^node "([^"$]+)"$/)[1]), c);
+  assert.ok(fs.existsSync(path.join(plugin, 'bin', 'check.js')));
+  assert.deepEqual(fs.readdirSync(path.join(plugin, 'skills')).sort(), [...NAMES].sort());
+  for (const name of NAMES) {
+    // Lumo's frontmatter parser reads one line per field.
+    const head = fs.readFileSync(path.join(plugin, 'skills', name, 'SKILL.md'), 'utf8').split('\n---')[0];
+    assert.match(head, new RegExp(`^name: ${name}$`, 'm'));
+    assert.match(head, /^description: "[^"]{20,}"$/m, name);
+  }
+  assert.equal(install('--uninstall').status, 0);
+  assert.match(sent(), /plugin remove honey/);
+  assert.ok(!fs.existsSync(plugin));
 });
 
-test('lumo-state: default, per-project override and off', () => {
-  const { env } = tempDirs();
-  assert.equal(run('lumo-state.js', ['get'], { env }), 'off');
-  assert.equal(run('lumo-state.js', ['set', 'default', 'full'], { env }), 'default full');
-  assert.equal(run('lumo-state.js', ['get'], { env }), 'full');
-  assert.equal(run('lumo-state.js', ['set', 'lite'], { env }), 'lite');
-  assert.equal(run('lumo-state.js', ['get'], { env }), 'lite');
-  assert.equal(run('lumo-state.js', ['off'], { env }), 'off');
-  assert.equal(run('lumo-state.js', ['get'], { env }), 'off');
+test('/honey sets this project, /honey default the rest', (t) => {
+  const { env, install, project } = lumo(t);
+  install();
+  const a = project();
+  const b = project();
+  assert.equal(a.status(), '');
+  assert.match(a.honey(''), /^🍯 Honey on \(full\)\./);
+  assert.equal(a.honey('LITE'), '🍯 Honey on (lite). Applies from the next session.\n');
+  assert.equal(a.status(), '🍯 honey:lite');
+  assert.equal(b.status(), '');
+  assert.match(a.honey('default ultra'), /^Honey default: ultra\./);
+  assert.equal(a.status(), '🍯 honey:lite');
+  assert.equal(b.status(), '🍯 honey:ultra');
+  install(); // an update keeps the modes
+  assert.equal(a.status(), '🍯 honey:lite');
+  assert.match(b.honey('off'), /^Honey mode off\./);
+  assert.equal(b.status(), '');
+  assert.ok(!fs.existsSync(env.CLAUDE_CONFIG_DIR), "Claude Code's own state stays out of it");
 });
 
-test('lumo-session: injects additional_context only while Honey is active', () => {
-  const { env } = tempDirs();
-  assert.equal(run('lumo-session.js', [], { env, input: '{}' }), '');
-  run('lumo-state.js', ['set', 'default', 'ultra'], { env });
-  const out = JSON.parse(run('lumo-session.js', [], { env, input: '{"event":"session_start"}' }));
-  assert.match(out.additional_context, /Honey mode is ACTIVE \(intensity: ultra\)/);
+test('the session hook adds the directive and the repo map, only while Honey is on', (t) => {
+  const { install, project } = lumo(t);
+  install();
+  const { root, session, honey } = project();
+  execFileSync('git', ['init', '-q'], { cwd: root });
+  fs.mkdirSync(path.join(root, 'lib'));
+  fs.writeFileSync(path.join(root, 'lib', 'a.js'), '');
+  execFileSync('git', ['add', '-A'], { cwd: root });
+  assert.equal(session(), '');
+  honey('ultra');
+  const { additional_context } = JSON.parse(session());
+  assert.match(additional_context, /^Honey mode is ACTIVE \(intensity: ultra\)/);
+  assert.match(additional_context, /\nRepo map .*lib\/a\.js/);
 });
 
-test('lumo-status: shows the badge only while Honey is active', () => {
-  const { env } = tempDirs();
-  assert.equal(run('lumo-status.js', [], { env, input: '{}' }), '');
-  run('lumo-state.js', ['set', 'default', 'full'], { env });
-  assert.equal(run('lumo-status.js', [], { env, input: '{}' }), '🍯 honey:full');
+// Windows has no `lumo ui` yet.
+test('/honey tells the running session, and says so when it could not', { skip: process.platform === 'win32' }, (t) => {
+  const { env, install, project, fake, sent } = lumo(t);
+  install();
+  env.LUMO_SOCKET = '/tmp/x';
+  const { honey } = project();
+  assert.equal(honey('full'), '🍯 Honey on (full).\n');
+  assert.match(sent(), /\nui send Honey mode is ACTIVE \(intensity: full\).* This replaces every other Honey mode note/);
+  fake(1);
+  assert.match(honey('off'), /Applies from the next session/);
 });
-
-test('lumo-command: /honey sets the mode and prints the result', () => {
-  const { env } = tempDirs();
-  assert.equal(run('lumo-command.js', ['lite'], { env }), '🍯 Honey on (lite).\n');
-  assert.equal(run('lumo-state.js', ['get'], { env }), 'lite');
-  assert.equal(run('lumo-command.js', ['off'], { env }), 'Honey mode off.\n');
-  assert.equal(run('lumo-state.js', ['get'], { env }), 'off');
-  assert.equal(run('lumo-command.js', ['default', 'ultra'], { env }), 'Honey default: ultra.\n');
-  // The project's `off` override still wins over the global default...
-  assert.equal(run('lumo-state.js', ['get'], { env }), 'off');
-  // ...and a project without its own override gets the new default.
-  const other = tempDirs();
-  assert.equal(run('lumo-state.js', ['get'], { env: { LUMO_HOME: env.LUMO_HOME, LUMO_ROOT: other.root } }), 'ultra');
-});
-

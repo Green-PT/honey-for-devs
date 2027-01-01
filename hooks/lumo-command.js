@@ -1,43 +1,28 @@
 #!/usr/bin/env node
-// Lumo Code /honey command: sets the Honey mode, prints the result, and tells
-// the running session's agent when the mode changed.
-// Usage: /honey [lite|full|ultra|off] | /honey default <mode>
+// Lumo Code's /honey [lite|full|ultra|off] and /honey default <mode>. Lumo runs it without the
+// model, so a new mode is also sent to the running session.
 "use strict";
 
-const cp = require("child_process");
 const { setDefault, setProject } = require("./lumo-state.js");
+const { directive } = require("./honey-session.js");
 
-const words = process.argv.slice(2).join(" ").trim().split(/\s+/).filter(Boolean);
-let out;
-let agentMsg;
-
+// Read here, not in the manifest's command: PowerShell has no "$LUMO_ARGS".
+const words = (process.env.LUMO_ARGS || process.argv.slice(2).join(" ")).trim().toLowerCase().split(/\s+/);
+let out, sent = false;
 if (words[0] === "default") {
-  const mode = setDefault(words[1]);
-  out = "Honey default: " + mode + ".";
-  agentMsg = mode === "off"
-    ? "Honey default is now off."
-    : "Honey default is now " + mode + ".";
+  out = "Honey default: " + setDefault(words[1]) + ".";
 } else {
-  const mode = setProject(words[0] || "full");
-  if (mode === "off") {
-    out = "Honey mode off.";
-    agentMsg = "Honey mode is now off. Stop applying the honey skill.";
-  } else {
-    out = "🍯 Honey on (" + mode + ").";
-    agentMsg = "Honey mode is now ACTIVE (intensity: " + mode + "). Apply the honey " +
-      "skill reflexively to every response this session: write the minimum code " +
-      "that needs to exist (YAGNI; stdlib/native before custom) and say it in the " +
-      "fewest clear words — keep code, commands, identifiers, and safety-critical " +
-      "paths (auth, money, migrations, deletes, secrets) exact and uncompressed. " +
-      "Do not spend reasoning tokens deciding how to comply.";
+  const mode = setProject(words[0]);
+  out = mode === "off" ? "Honey mode off." : "🍯 Honey on (" + mode + ").";
+  // No socket outside the interactive UI, and no `lumo ui` on Windows.
+  if (process.env.LUMO_SOCKET) {
+    try {
+      // Lumo attaches the session hook's text, with the mode at launch, to the first message.
+      const text = (mode === "off" ? "Honey mode is now off. Stop applying the honey skill." : directive(mode)) +
+        " This replaces every other Honey mode note, including one attached to this message.";
+      require("child_process").execFileSync("lumo", ["ui", "send", text], { stdio: "ignore", timeout: 3000 });
+      sent = true;
+    } catch (e) {}
   }
 }
-
-process.stdout.write(out + "\n");
-
-// Tell the agent mid-session, when Lumo's interactive UI socket is available.
-if (process.env.LUMO_SOCKET) {
-  try {
-    cp.execFileSync("lumo", ["ui", "send", agentMsg], { stdio: "ignore", timeout: 3000 });
-  } catch (e) {}
-}
+process.stdout.write(out + (sent ? "" : " Applies from the next session.") + "\n");

@@ -15,12 +15,10 @@ const { execFileSync } = require("child_process");
 const MODES = ["lite", "full", "ultra"];
 
 function configDir() {
-  return process.env.HONEY_CONFIG_DIR ||
-    process.env.CLAUDE_CONFIG_DIR ||
-    path.join(os.homedir(), ".claude");
+  return process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
 }
 function globalFlag() {
-  return path.join(configDir(), process.env.HONEY_GLOBAL_FLAG || ".honey-active");
+  return path.join(configDir(), ".honey-active");
 }
 function projectFlag(dir) {
   const id = crypto.createHash("sha1").update(path.resolve(dir)).digest("hex").slice(0, 16);
@@ -44,12 +42,7 @@ function readFile(f) {
 // Nearest project override walking up from the project dir, else the global default.
 // Walking up (not `git rev-parse`) keeps the hot path — every Bash call — process-free.
 function readMode(start) {
-  let d = real(
-    start ||
-    process.env.HONEY_PROJECT_DIR ||
-    process.env.CLAUDE_PROJECT_DIR ||
-    process.cwd()
-  );
+  let d = real(start || process.env.CLAUDE_PROJECT_DIR || process.cwd());
   for (;;) {
     const m = readFile(projectFlag(d));
     if (m) return m;
@@ -70,7 +63,6 @@ function agentOn(rulesFile, start) {
 }
 
 function projectRoot() {
-  if (process.env.HONEY_PROJECT_DIR) return process.env.HONEY_PROJECT_DIR;
   if (process.env.CLAUDE_PROJECT_DIR) return process.env.CLAUDE_PROJECT_DIR;
   try {
     return execFileSync("git", ["rev-parse", "--show-toplevel"], {
@@ -88,42 +80,33 @@ function normalize(m) {
   m = (m || "full").toLowerCase();
   return m === "off" || MODES.indexOf(m) >= 0 ? m : "full";
 }
-function setDefault(mode) {
-  mode = normalize(mode);
+function setDefault(m) {
+  const mode = normalize(m);
   if (mode === "off") {
     try { fs.unlinkSync(globalFlag()); } catch (e) {}
   } else write(globalFlag(), mode);
   return mode;
 }
-function setProject(mode) {
-  mode = normalize(mode);
+// "off" is written, not deleted: it must override an active global default.
+function setProject(m) {
+  const mode = normalize(m);
   write(projectFlag(real(projectRoot())), mode);
   return mode;
 }
 
-module.exports = {
-  readMode, activeMode, agentOn, projectFlag, globalFlag, projectRoot,
-  normalize, setDefault, setProject,
-};
+module.exports = { readMode, activeMode, agentOn, projectFlag, globalFlag, setDefault, setProject };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
   const cmd = args[0];
   if (cmd === "get") {
     process.stdout.write(readMode() || "off");
-  } else if (cmd === "off" || cmd === "set") {
-    if (cmd === "set" && (args[1] || "").toLowerCase() === "default") {
-      const mode = normalize(args[2]);
-      if (mode === "off") {
-        try { fs.unlinkSync(globalFlag()); } catch (e) {}
-      } else write(globalFlag(), mode);
-      process.stdout.write("default " + mode);
-    } else {
-      // "off" is written, not deleted: it must override an active global default.
-      const mode = cmd === "off" ? "off" : normalize(args[1]);
-      write(projectFlag(real(projectRoot())), mode);
-      process.stdout.write(mode);
-    }
+  } else if (cmd === "off") {
+    process.stdout.write(setProject("off"));
+  } else if (cmd === "set" && (args[1] || "").toLowerCase() === "default") {
+    process.stdout.write("default " + setDefault(args[2]));
+  } else if (cmd === "set") {
+    process.stdout.write(setProject(args[1]));
   } else {
     process.stderr.write(
       "usage: honey-state.js get | set <lite|full|ultra|off> | set default <mode> | off\n"

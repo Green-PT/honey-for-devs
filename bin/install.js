@@ -35,6 +35,7 @@ const HOME = os.homedir();
 const CLAUDE_DIR = process.env.CLAUDE_CONFIG_DIR || path.join(HOME, ".claude");
 const CODEX_DIR = process.env.CODEX_HOME || path.join(HOME, ".codex");
 const ROVO_DIR = path.join(HOME, ".rovo");
+const LUMO_PLUGIN = path.join(process.env.LUMO_HOME || path.join(HOME, ".lumo"), "honey");
 const OPENCODE_DIR = path.join(process.env.XDG_CONFIG_HOME || path.join(HOME, ".config"), "opencode");
 // How every rules file Honey ever generated starts: frontmatter and comments, then the heading.
 const HONEY_START = /^\uFEFF?\s*(?:---\n(?:(?!---).*\n)*---\s*)?(?:<!--(?:(?!-->)[\s\S])*-->\s*)*(?:# )?Honey \(I Shrunk the AI\)/;
@@ -362,6 +363,32 @@ const CLI_AGENTS = [
     uninstall: () => run("gemini extensions uninstall honey"),
   },
   {
+    id: "lumo",
+    name: "Lumo Code",
+    // Other programs are called lumo too; Lumo Code makes this folder on its first start.
+    detect: () => which("lumo") && dirExists(path.dirname(LUMO_PLUGIN)),
+    // Not `lumo plugin add github:…`: that needs a plugin.json in the repo root, which Grok
+    // Build and Copilot CLI would load instead of their own.
+    install: () => {
+      const manifest = path.join(LUMO_PLUGIN, "plugin.json");
+      copy(".lumo-plugin/plugin.json", manifest);
+      // Lumo fills in ${PLUGIN_DIR} itself, but on Windows as \\?\C:\…, which Git Bash breaks.
+      const dir = JSON.stringify(path.resolve(LUMO_PLUGIN).split(path.sep).join("/")).slice(1, -1);
+      if (!DRY) fs.writeFileSync(manifest, fs.readFileSync(manifest, "utf8").split("${PLUGIN_DIR}").join(dir));
+      copy("bin/check.js", path.join(LUMO_PLUGIN, "bin", "check.js")); // honey-compress and honey-memory run it
+      for (const f of ["lumo-state", "lumo-session", "lumo-status", "lumo-command", "honey-state", "honey-session"])
+        copy("hooks/" + f + ".js", path.join(LUMO_PLUGIN, "hooks", f + ".js"));
+      for (const s of OPENCLAW_SKILLS)
+        copy(path.join(".openclaw", "skills", s, "SKILL.md"), path.join(LUMO_PLUGIN, "skills", s, "SKILL.md"));
+      run('lumo plugin add "' + LUMO_PLUGIN + '"');
+      note("  turn it on once with /honey");
+    },
+    uninstall: () => {
+      run("lumo plugin remove honey");
+      remove(LUMO_PLUGIN);
+    },
+  },
+  {
     id: "openclaw",
     name: "OpenClaw",
     // A bare ~/.openclaw is not enough: without the CLI every clawhub command
@@ -594,7 +621,8 @@ async function wizard() {
   note("");
   install();
   note("\nDefault mode: " + mode);
-  run('node "' + path.join(REPO, "hooks", "honey-state.js") + '" set default ' + mode);
+  if (onlyIds.includes("lumo")) run('node "' + path.join(LUMO_PLUGIN, "hooks", "lumo-command.js") + '" default ' + mode);
+  if (onlyIds.some((id) => id !== "lumo")) run('node "' + path.join(REPO, "hooks", "honey-state.js") + '" set default ' + mode);
 }
 
 // ---- dispatch -------------------------------------------------------------
