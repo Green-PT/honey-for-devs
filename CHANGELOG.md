@@ -9,6 +9,10 @@ tagged on `main`.
 - Proton's Lumo Code: `node bin/install.js --only lumo` adds the skills, the session hook, a
   status badge and `/honey`. Thanks to veroes21.
 
+### Fixed
+- `install.sh` stopped with "No such device or address" where there is no terminal, such as a
+  Docker build or CI. It now installs there without asking anything.
+
 ## 1.6.0 — 2026-12-31
 
 ### Added

@@ -34,8 +34,9 @@ else
 fi
 
 # Reconnect stdin to the terminal so the installer's wizard can prompt even when
-# this script itself arrived over a pipe (curl | bash).
-if [ -e /dev/tty ]; then
+# this script itself arrived over a pipe (curl | bash). Containers and CI have a
+# /dev/tty that can't be opened, so try it rather than look for it.
+if (: < /dev/tty) 2>/dev/null; then
   exec node "$DEST/bin/install.js" "$@" < /dev/tty
 else
   exec node "$DEST/bin/install.js" "$@"

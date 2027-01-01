@@ -341,3 +341,19 @@ test('Honey\'s own rules files are recognised, so installing again makes no back
   fs.writeFileSync(path.join(repo, 'AGENTS.md'), '<!-- honey:mode=off -->\nHoney (I Shrunk the AI) is off.\n'); // the Mac app
   assert.doesNotMatch(run().stdout, /saved as/);
 });
+
+test('install.sh runs without a terminal, as in a Docker build', { skip: process.platform === 'win32' }, () => {
+  const { home, env } = sandbox();
+  const bin = path.join(home, 'bin');
+  fs.mkdirSync(bin);
+  // A stand-in for `git clone`, whose last argument is the target folder.
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh
+for d; do :; done
+mkdir -p "$d/bin" && echo 'console.log("ran", ...process.argv.slice(2))' > "$d/bin/install.js"
+`, { mode: 0o755 });
+  // detached: a session of its own, so /dev/tty exists but can't be opened.
+  const r = spawnSync('bash', ['-s', '--', '--only', 'rovo'], { detached: true, encoding: 'utf8',
+    env: { ...env, PATH: bin + path.delimiter + env.PATH }, input: fs.readFileSync(path.join(ROOT, 'install.sh')) });
+  assert.equal(r.stdout, 'ran --only rovo\n', r.stderr);
+  assert.equal(r.status, 0);
+});
