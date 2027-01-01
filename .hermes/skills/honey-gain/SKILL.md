@@ -1,7 +1,7 @@
 ---
 name: honey-gain
 description: "Honey benchmark scoreboard vs baseline and rival skills."
-version: 1.6.0
+version: 1.7.0
 author: GreenPT
 license: MIT
 metadata:

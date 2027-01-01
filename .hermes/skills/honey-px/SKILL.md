@@ -1,7 +1,7 @@
 ---
 name: honey-px
 description: "Read huge read-only text as PNG pages; big input cut."
-version: 1.6.0
+version: 1.7.0
 author: GreenPT
 license: MIT
 metadata:

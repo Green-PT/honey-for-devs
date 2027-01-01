@@ -1,7 +1,7 @@
 ---
 name: honey-debt
 description: "Harvest honey shortcut markers into a debt ledger."
-version: 1.6.0
+version: 1.7.0
 author: GreenPT
 license: MIT
 metadata:

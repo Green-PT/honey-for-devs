@@ -3,7 +3,7 @@
 Every manifest carries the same version (`tests/versions.test.js` checks it). Releases are
 tagged on `main`.
 
-## Unreleased
+## 1.7.0 — 2027-01-01
 
 ### Added
 - Proton's Lumo Code: `node bin/install.js --only lumo` adds the skills, the session hook, a
